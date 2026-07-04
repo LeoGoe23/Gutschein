@@ -22,7 +22,20 @@ function PaymentForm({ betrag, onPaymentSuccess, stripeAccountId, provision }: {
   const [clientSecret, setClientSecret] = useState<string>('');
   const [paymentElement, setPaymentElement] = useState<any>(null);
   const [paymentElementReady, setPaymentElementReady] = useState<boolean>(false);
+  const [paymentDetailsComplete, setPaymentDetailsComplete] = useState<boolean>(false);
   const [error, setError] = useState<string>(''); // ✅ NEU: Error State
+  const isEmailMissing = customerEmail.trim() === '';
+  const isPaymentMethodMissing = paymentElementReady && !paymentDetailsComplete;
+  const showCheckoutHint = isEmailMissing || isPaymentMethodMissing;
+
+  let checkoutHintText = '';
+  if (isEmailMissing && isPaymentMethodMissing) {
+    checkoutHintText = 'Bitte Mail eingeben und Zahlungsmethode ausfuellen, um fortzufahren.';
+  } else if (isEmailMissing) {
+    checkoutHintText = 'Bitte Mail eingeben, um fortzufahren.';
+  } else if (isPaymentMethodMissing) {
+    checkoutHintText = 'Bitte Zahlungsmethode ausfuellen, um fortzufahren.';
+  }
 
   const trackFailedAttempt = async (phase: string, reason: string, details?: Record<string, any>) => {
     try {
@@ -146,11 +159,14 @@ function PaymentForm({ betrag, onPaymentSuccess, stripeAccountId, provision }: {
             return;
           }
 
-          // ✅ Stripe MIT Connect Account laden (wenn vorhanden)
+          // In Test-Modus nicht mit Connect-Account laden,
+          // da oft nur Live-Connect-Accounts gespeichert sind.
           let stripeLoadConfig: any = {};
-          if (stripeAccountId) {
+          if (stripeAccountId && !data.testMode) {
             stripeLoadConfig.stripeAccount = stripeAccountId;
             console.log(`🔗 Lade Stripe MIT Connect Account (${data.testMode ? 'TEST' : 'LIVE'}):`, stripeAccountId);
+          } else if (stripeAccountId && data.testMode) {
+            console.log('🧪 Test-Modus: Connect Account wird ignoriert, um Key/Account-Mismatch zu vermeiden');
           } else {
             console.log('⚠️ Lade Stripe OHNE Connect Account');
           }
@@ -209,13 +225,16 @@ function PaymentForm({ betrag, onPaymentSuccess, stripeAccountId, provision }: {
 
         const amountInCents = Math.round(betrag * 100);
         
-        const requestData = {
+        const requestData: Record<string, any> = {
           amount: amountInCents,
           customerEmail: 'placeholder@example.com', // ✅ Placeholder für Payment Intent Creation
-          stripeAccountId: stripeAccountId, // ✅ AUCH im Test-Modus Connect Account verwenden
           slug,
           provision
         };
+
+        if (!isTestMode && stripeAccountId) {
+          requestData.stripeAccountId = stripeAccountId;
+        }
 
         console.log('📤 Request Data:', {
           ...requestData,
@@ -337,6 +356,11 @@ function PaymentForm({ betrag, onPaymentSuccess, stripeAccountId, provision }: {
     paymentElementInstance.on('ready', () => {
       console.log('✅ Payment Element ready');
       setPaymentElementReady(true);
+      setPaymentDetailsComplete(false);
+    });
+
+    paymentElementInstance.on('change', (event: any) => {
+      setPaymentDetailsComplete(!!event.complete);
     });
 
     paymentElementInstance.on('loaderror', (event: any) => {
@@ -353,6 +377,7 @@ function PaymentForm({ betrag, onPaymentSuccess, stripeAccountId, provision }: {
     return () => {
       try {
         setPaymentElementReady(false);
+        setPaymentDetailsComplete(false);
         paymentElementInstance.unmount();
       } catch (e) {
         // Element bereits unmounted
@@ -553,7 +578,7 @@ function PaymentForm({ betrag, onPaymentSuccess, stripeAccountId, provision }: {
           width: '100%'
         }}
         onClick={handlePayment}
-        disabled={isProcessing || !clientSecret || !customerEmail || !!error || !paymentElementReady}
+        disabled={isProcessing || !clientSecret || isEmailMissing || isPaymentMethodMissing || !!error || !paymentElementReady}
       >
         {isProcessing ? (
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -567,7 +592,28 @@ function PaymentForm({ betrag, onPaymentSuccess, stripeAccountId, provision }: {
           </>
         )}
       </Button>
-      
+
+      {showCheckoutHint && (
+        <Alert
+          severity="warning"
+          sx={{
+            mt: 1.25,
+            py: 0.25,
+            borderRadius: 2,
+            border: '1px solid #f6c453',
+            background: 'linear-gradient(180deg, #fff8e1 0%, #fff3cd 100%)',
+            color: '#8a5a00',
+            '& .MuiAlert-message': {
+              width: '100%',
+              textAlign: 'center',
+              fontWeight: 600
+            }
+          }}
+        >
+          {checkoutHintText}
+        </Alert>
+      )}
+
       {isTestMode && (
         <Typography 
           variant="caption" 
