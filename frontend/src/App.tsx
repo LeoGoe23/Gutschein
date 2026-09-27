@@ -43,6 +43,7 @@ import GutscheinsystemFloristen from './pages/landingpages/GutscheinsystemFloris
 import GutscheinsystemMassageSalons from './pages/landingpages/GutscheinsystemMassageSalons';
 import GutscheinsystemWellnessClubs from './pages/landingpages/GutscheinsystemWellnessClubs';
 import GutscheinsystemYogaStudios from './pages/landingpages/GutscheinsystemYogaStudios';
+import GutscheineErklaert from './pages/landingpages/GutscheineErklaert';
 import AppInfo from './pages/AppInfo';
 import Marketing from './pages/Marketing';
 
@@ -149,6 +150,7 @@ function AppContent() {
       <Route path="/gutscheinsystem-massage-salons" element={<GutscheinsystemMassageSalons />} />
       <Route path="/gutscheinsystem-wellness-clubs" element={<GutscheinsystemWellnessClubs />} />
       <Route path="/gutscheinsystem-yoga-studios" element={<GutscheinsystemYogaStudios />} />
+      <Route path="/gutscheine-erklaert" element={<GutscheineErklaert />} />
 
       {/* App Info */}
       <Route path="/app-info" element={<AppInfo />} />
