@@ -253,6 +253,7 @@ export default function GutscheineErklaert() {
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
               <TextField
                 fullWidth
+                inputProps={{ 'aria-label': 'Aktueller Jahresumsatz' }}
                 value={umsatz}
                 onChange={(e) => setUmsatz(e.target.value)}
                 InputProps={{ startAdornment: <InputAdornment position="start">€</InputAdornment> }}
