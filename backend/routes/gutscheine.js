@@ -1,34 +1,40 @@
 const express    = require("express");
 const router     = express.Router();
-const Gutschein  = require("../models/Gutschein");
-const nodemailer = require("nodemailer");
+const { saveGutschein } = require("../lib/gutscheinStore");
+const { fetchFirebaseImageAsDataUrl } = require('../lib/firebaseImageProxy');
 const path       = require("path");
 const fs         = require("fs");
+const { getFirebaseAdmin } = require("../lib/firebaseAdmin");
+const transporter = require('../lib/mailer');
+const { requireAdmin, verifyAdminToken } = require('../lib/requireAdmin');
+const { resolveCheckoutPurchase } = require('../lib/resolveCheckoutPurchase');
+const { verifyPaymentIntent } = require('../lib/verifyPaymentIntent');
+const { uploadVoucherPdf } = require('../lib/voucherPdfStorage');
+const stripeRuntime = require('../lib/stripeRuntime');
+const { getPaymentFulfillmentStatus } = require('../lib/fulfillPaidVoucher');
+const voucherPdf = require('../lib/generateVoucherPdf');
 
-// Erweiterte Transporter-Konfiguration mit Debug
-const transporter = nodemailer.createTransport({
-  service: "gmail",
-  auth: {
-    user: process.env.EMAIL_USER,
-    pass: process.env.EMAIL_PASS,
-  },
-  debug: true,
-  logger: true
-});
-
-// Transporter-Verbindung testen beim Start
-transporter.verify((error, success) => {
-  if (error) {
-    console.error("=== TRANSPORTER VERBINDUNG FEHLGESCHLAGEN ===");
-    console.error(error);
-  } else {
-    console.log("=== TRANSPORTER VERBINDUNG ERFOLGREICH ===");
-    console.log("E-Mail User:", process.env.EMAIL_USER ? "✓ Gesetzt" : "✗ Nicht gesetzt");
-    console.log("E-Mail Pass:", process.env.EMAIL_PASS ? "✓ Gesetzt" : "✗ Nicht gesetzt");
+router.post('/admin-pdf', requireAdmin, async (req, res) => {
+  try {
+    const { slug, amountInCents, purchaseType, voucherTitle, extraSlug, voucherCode } = req.body;
+    if (typeof slug !== 'string' || !slug || typeof voucherCode !== 'string' || !/^GS-[A-Z0-9]{9}$|^TEST-VORSCHAU$/.test(voucherCode)) {
+      return res.status(400).json({ error: 'Shop und Gutschein-Code sind erforderlich.' });
+    }
+    const snapshot = await getFirebaseAdmin().firestore().collection('users').where('slug', '==', slug).limit(1).get();
+    const shopDocument = snapshot.docs[0];
+    if (!shopDocument) return res.status(404).json({ error: 'Shop nicht gefunden.' });
+    const shopData = shopDocument.data();
+    const purchase = resolveCheckoutPurchase(shopData, { amountInCents, purchaseType, voucherTitle, extraSlug });
+    const pdf = await voucherPdf.generateVoucherPdf({ shopData, purchase, voucherCode });
+    res.set('Cache-Control', 'no-store');
+    res.type('application/pdf');
+    return res.send(pdf);
+  } catch (error) {
+    return res.status(error.statusCode || 500).json({ error: error.statusCode ? error.message : 'Gutschein-PDF konnte nicht erstellt werden.' });
   }
 });
 
-router.post("/", async (req, res) => {
+router.post("/", requireAdmin, async (req, res) => {
   const { code, betrag, empfaengerEmail } = req.body;
 
   // 1) Basic Input Validation
@@ -38,8 +44,7 @@ router.post("/", async (req, res) => {
 
   try {
     // 2) Speichern
-    const neuerGutschein = new Gutschein({ code, betrag, empfaengerEmail });
-    await neuerGutschein.save();
+    await saveGutschein({ code, betrag, empfaengerEmail });
     console.log("Gutschein gespeichert");
 
     // 3) Mail versenden
@@ -59,10 +64,34 @@ router.post("/", async (req, res) => {
 
   } catch (err) {
     console.error("Fehler im POST /api/gutscheine:", err);
-    if (err.code === 11000) {
+    if (err.statusCode === 409) {
       return res.status(409).json({ error: "Gutschein-Code existiert bereits" });
     }
-    return res.status(500).json({ error: err.message });
+    return res.status(err.statusCode || 500).json({ error: err.message });
+  }
+});
+
+router.post('/image-to-base64', async (req, res) => {
+  try {
+    const result = await fetchFirebaseImageAsDataUrl(req.body?.imageUrl);
+    return res.json(result);
+  } catch (error) {
+    return res.status(error.statusCode || 502).json({
+      error: error.statusCode ? error.message : 'Bild konnte nicht aus Firebase Storage geladen werden.',
+    });
+  }
+});
+
+router.get('/payment-status/:paymentIntentId', async (req, res) => {
+  const paymentIntentId = req.params.paymentIntentId;
+  if (!/^pi_[A-Za-z0-9]+$/.test(paymentIntentId)) {
+    return res.status(400).json({ error: 'Ungültige Stripe-Zahlungs-ID.' });
+  }
+  try {
+    return res.json(await getPaymentFulfillmentStatus(paymentIntentId));
+  } catch (error) {
+    console.error('Payment-Fulfillment-Status konnte nicht geladen werden:', error.message);
+    return res.status(500).json({ error: 'Zahlungsstatus konnte nicht geladen werden.' });
   }
 });
 
@@ -70,10 +99,9 @@ router.post("/", async (req, res) => {
 router.post("/send-gutschein", async (req, res) => {
   console.log("=== DEBUG: /send-gutschein Route aufgerufen ===");
   console.log("Timestamp:", new Date().toISOString());
-  console.log("Request headers:", req.headers);
   console.log("Request body keys:", Object.keys(req.body));
   
-  const { empfaengerEmail, unternehmensname, pdfBuffer, gutscheinCode, betrag, dienstleistung, stripeSessionId } = req.body;
+  const { empfaengerEmail, unternehmensname, pdfBuffer, gutscheinCode, betrag, dienstleistung, stripeSessionId, paymentIntentId, slug, purchaseType, voucherTitle, extraSlug } = req.body;
 
   console.log("=== EINGABE-PARAMETER ===");
   console.log("Empfänger E-Mail:", empfaengerEmail);
@@ -104,16 +132,53 @@ router.post("/send-gutschein", async (req, res) => {
     return res.status(400).json({ error: "Ungültige E-Mail-Adresse" });
   }
 
-  // Stripe-Session-Absicherung: Prüfe, ob für diese Session schon ein Gutschein existiert
-  if (stripeSessionId) {
-    const existing = await Gutschein.findOne({ stripeSessionId });
-    if (existing) {
-      console.log("=== Gutschein für diese Stripe-Session existiert bereits ===");
-      return res.status(409).json({ error: "Für diese Zahlung wurde bereits ein Gutschein verschickt." });
-    }
-  }
-
   try {
+    const isPaidPurchase = typeof paymentIntentId === 'string' && paymentIntentId.startsWith('pi_');
+    let paidShopPurchase;
+
+    if (isPaidPurchase) {
+      if (!slug || !purchaseType || !voucherTitle || !Number.isFinite(Number(betrag))) {
+        throw Object.assign(new Error('Zahlungs- und Gutscheindaten sind unvollständig.'), { statusCode: 400 });
+      }
+
+      const shopSnapshot = await getFirebaseAdmin().firestore()
+        .collection('users')
+        .where('slug', '==', slug)
+        .limit(1)
+        .get();
+      const shopDocument = shopSnapshot.docs[0];
+      if (!shopDocument) throw Object.assign(new Error('Shop nicht gefunden.'), { statusCode: 404 });
+
+      paidShopPurchase = resolveCheckoutPurchase(shopDocument.data(), {
+        amountInCents: Math.round(Number(betrag) * 100),
+        purchaseType,
+        voucherTitle,
+        extraSlug,
+      });
+
+      if (paidShopPurchase.voucherKind === 'service' && dienstleistung?.shortDesc !== paidShopPurchase.voucherTitle) {
+        throw Object.assign(new Error('Die Gutscheinleistung stimmt nicht mit dem bezahlten Angebot überein.'), { statusCode: 400 });
+      }
+      if (paidShopPurchase.voucherKind !== 'service' && dienstleistung) {
+        throw Object.assign(new Error('Für diesen Gutschein ist keine Dienstleistung vorgesehen.'), { statusCode: 400 });
+      }
+
+      const stripe = stripeRuntime.createStripeClient();
+      await verifyPaymentIntent({
+        stripe,
+        paymentIntentId,
+        amountInCents: paidShopPurchase.amountInCents,
+        slug,
+        stripeAccountId: paidShopPurchase.stripeAccountId,
+        purchaseType: paidShopPurchase.purchaseType,
+        voucherKind: paidShopPurchase.voucherKind,
+        voucherTitle: paidShopPurchase.voucherTitle,
+        extraSlug: paidShopPurchase.extraSlug,
+      });
+    } else {
+      await verifyAdminToken(req);
+    }
+
     console.log("=== PDF BUFFER VERARBEITUNG ===");
     
     // PDF Buffer validieren und konvertieren
@@ -134,14 +199,27 @@ router.post("/send-gutschein", async (req, res) => {
       return res.status(400).json({ error: "Ungültiger PDF Buffer" });
     }
 
-    // Gutschein speichern inkl. stripeSessionId
-    const neuerGutschein = new Gutschein({
-      code: gutscheinCode,
-      betrag,
-      empfaengerEmail,
-      stripeSessionId
-    });
-    await neuerGutschein.save();
+    const uploadedVoucher = await uploadVoucherPdf(pdfData, gutscheinCode);
+    let savedVoucher;
+    try {
+      savedVoucher = await saveGutschein({
+        code: gutscheinCode,
+        betrag,
+        empfaengerEmail,
+        ...(isPaidPurchase ? { paymentIntentId } : {}),
+        linkData: {
+          downloadURL: uploadedVoucher.downloadURL,
+          unternehmensname,
+          slug,
+          dienstleistung: dienstleistung?.shortDesc,
+        },
+      });
+    } catch (saveError) {
+      await uploadedVoucher.delete().catch((cleanupError) => {
+        console.error('Nicht gespeichertes Gutschein-PDF konnte nicht entfernt werden:', cleanupError);
+      });
+      throw saveError;
+    }
 
     // E-Mail-Text basierend auf Gutschein-Typ
     const emailText = dienstleistung 
@@ -159,13 +237,14 @@ router.post("/send-gutschein", async (req, res) => {
       from: process.env.EMAIL_USER,
       to: empfaengerEmail,
       subject: `Ihr Gutschein von ${unternehmensname}`,
-      text: emailText,
+      text: `${emailText}\n\nGutschein herunterladen: ${uploadedVoucher.downloadURL}`,
       html: `
         <h2>Vielen Dank für Ihren Einkauf!</h2>
         <p>Hallo!</p>
         <p>Vielen Dank für Ihren Einkauf bei <strong>${unternehmensname}</strong>!</p>
         <p>Im Anhang finden Sie Ihren ${dienstleistung ? `Gutschein für: <strong>${dienstleistung.shortDesc}</strong>` : `Wertgutschein über <strong>${betrag}€</strong>`}.</p>
         <p><strong>Gutschein-Code:</strong> ${gutscheinCode}</p>
+        <p><a href="${uploadedVoucher.downloadURL}">Gutschein herunterladen</a></p>
         <p>Wir freuen uns auf Ihren Besuch!</p>
         <p>Viele Grüße<br>Ihr Team von ${unternehmensname}</p>
       `,
@@ -185,10 +264,45 @@ router.post("/send-gutschein", async (req, res) => {
     console.log("Message ID:", info.messageId);
     console.log("Response:", info.response);
     console.log("Envelope:", info.envelope);
+
+    try {
+      if (!slug) {
+        console.warn("Betreiber-Benachrichtigung übersprungen: Slug fehlt");
+      } else {
+        const userSnap = await getFirebaseAdmin().firestore().collection('users').where('slug', '==', slug).limit(1).get();
+        const betreiberEmail = userSnap.docs[0]?.data().email;
+        if (betreiberEmail) {
+          const betreiberInfo = await transporter.sendMail({
+            from: process.env.EMAIL_USER,
+            to: betreiberEmail,
+            subject: "🎉 Herzlichen Glückwunsch! Sie haben einen Gutschein verkauft",
+            html: `
+              <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
+                <h2 style="color: #4caf50;">🎉 Herzlichen Glückwunsch!</h2>
+                <p>Sie haben soeben einen Gutschein verkauft!</p>
+                <div style="background: #f5f5f5; padding: 15px; border-radius: 5px; margin: 20px 0;">
+                  <p><strong>Gutschein-Code:</strong> ${gutscheinCode}</p>
+                  <p><strong>Betrag:</strong> ${betrag} €</p>
+                  <p><strong>Empfänger:</strong> ${empfaengerEmail}</p>
+                </div>
+                <p>Viele Grüße,<br>Ihr Gutschein-System</p>
+              </div>
+            `
+          });
+          console.log("Betreiber-Benachrichtigung versandt an:", betreiberEmail, betreiberInfo.messageId);
+        } else {
+          console.warn("Betreiber-Benachrichtigung übersprungen: Keine Shop-E-Mail für Slug", slug);
+        }
+      }
+    } catch (betreiberErr) {
+      console.error("Fehler beim Senden der Betreiber-Benachrichtigung:", betreiberErr);
+    }
     
     res.status(200).json({ 
       message: "Gutschein-E-Mail erfolgreich versandt",
-      messageId: info.messageId 
+      messageId: info.messageId,
+      linkId: savedVoucher.linkId,
+      downloadURL: uploadedVoucher.downloadURL,
     });
 
   } catch (err) {
@@ -201,8 +315,8 @@ router.post("/send-gutschein", async (req, res) => {
     console.error("Error responseCode:", err.responseCode);
     console.error("Full error object:", err);
     
-    res.status(500).json({ 
-      error: "Fehler beim Senden der E-Mail",
+    res.status(err.statusCode || 500).json({
+      error: err.statusCode ? err.message : "Fehler beim Senden der E-Mail",
       details: err.message,
       code: err.code,
       smtpResponse: err.response,
@@ -213,7 +327,7 @@ router.post("/send-gutschein", async (req, res) => {
 });
 
 // NEUE TEST-ROUTE: Einfache E-Mail ohne PDF
-router.post("/send-simple-gutschein", async (req, res) => {
+router.post("/send-simple-gutschein", requireAdmin, async (req, res) => {
   console.log("=== DEBUG: /send-simple-gutschein Route aufgerufen ===");
   console.log("Timestamp:", new Date().toISOString());
   

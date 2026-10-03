@@ -1,41 +1,8 @@
 const express = require('express');
 const router = express.Router();
-const BlogPost = require('../models/BlogPost');
-const { createLandingPageHTML } = require('../seeds/data/landingPageTemplates');
-const landingPageData = require('../seeds/data/landingPageData');
+const { randomInt, randomUUID } = require('node:crypto');
 const { getFirebaseAdmin } = require('../lib/firebaseAdmin');
-
-function getBearerToken(req) {
-  const authHeader = req.headers.authorization || '';
-  if (!authHeader.startsWith('Bearer ')) return null;
-  return authHeader.slice('Bearer '.length).trim();
-}
-
-async function requireAdmin(req, res, next) {
-  try {
-    const token = getBearerToken(req);
-    if (!token) {
-      return res.status(401).json({ error: 'Nicht autorisiert: Token fehlt.' });
-    }
-
-    const admin = getFirebaseAdmin();
-    const decodedToken = await admin.auth().verifyIdToken(token);
-    const requesterUid = decodedToken.uid;
-
-    const requesterDoc = await admin.firestore().collection('users').doc(requesterUid).get();
-    const requesterData = requesterDoc.exists ? requesterDoc.data() : null;
-
-    if (!requesterData || requesterData.isAdmin !== true) {
-      return res.status(403).json({ error: 'Nicht erlaubt: Admin-Rechte erforderlich.' });
-    }
-
-    req.requesterUid = requesterUid;
-    next();
-  } catch (error) {
-    console.error('Admin-Autorisierung fehlgeschlagen:', error);
-    return res.status(401).json({ error: 'Ungultiges oder abgelaufenes Token.' });
-  }
-}
+const { requireAdmin } = require('../lib/requireAdmin');
 
 function generateTemporaryPassword(length = 12) {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%';
@@ -46,6 +13,60 @@ function generateTemporaryPassword(length = 12) {
   }
 
   return password;
+}
+
+async function generateUniqueShopSlug(firestore) {
+  const characters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    let slug = '';
+    for (let index = 0; index < 6; index += 1) {
+      slug += characters[randomInt(characters.length)];
+    }
+
+    const match = await firestore.collection('users').where('slug', '==', slug).limit(1).get();
+    if (match.empty) return slug;
+  }
+
+  throw new Error('Es konnte kein eindeutiger Shop-Slug erzeugt werden.');
+}
+
+function parseShopImage(dataUrl) {
+  const match = typeof dataUrl === 'string'
+    ? dataUrl.match(/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/)
+    : null;
+  if (!match) throw Object.assign(new Error('Bitte ein PNG-, JPEG- oder WebP-Unternehmensbild hochladen.'), { statusCode: 400 });
+
+  const buffer = Buffer.from(match[2], 'base64');
+  if (buffer.length === 0 || buffer.length > 5 * 1024 * 1024) {
+    throw Object.assign(new Error('Das Unternehmensbild darf höchstens 5 MB groß sein.'), { statusCode: 400 });
+  }
+
+  return {
+    contentType: match[1],
+    extension: match[1] === 'image/jpeg' ? 'jpg' : match[1].slice('image/'.length),
+    buffer,
+  };
+}
+
+async function uploadShopImage(admin, slug, image) {
+  const bucketName = process.env.FIREBASE_STORAGE_BUCKET;
+  if (!bucketName) throw new Error('Firebase Storage ist auf dem Server nicht konfiguriert.');
+
+  const imagePath = `seiten/${slug}/company-image-${randomUUID()}.${image.extension}`;
+  const downloadToken = randomUUID();
+  const file = admin.storage().bucket(bucketName).file(imagePath);
+  await file.save(image.buffer, {
+    metadata: {
+      contentType: image.contentType,
+      metadata: { firebaseStorageDownloadTokens: downloadToken },
+    },
+  });
+
+  return {
+    file,
+    imageURL: `https://firebasestorage.googleapis.com/v0/b/${bucketName}/o/${encodeURIComponent(imagePath)}?alt=media&token=${downloadToken}`,
+  };
 }
 
 async function fetchMassageNamesFromOverpass(bundesland, limit = 1000) {
@@ -83,99 +104,6 @@ out tags;
 
   return uniqueNames.slice(0, Math.max(1, Math.min(limit, 5000)));
 }
-
-// Admin endpoint to seed landing pages
-// POST /api/admin/seed-landing-pages
-router.post('/seed-landing-pages', async (req, res) => {
-  try {
-    console.log('Starting landing page seed...');
-
-    // Delete existing landing pages
-    const slugs = [
-      'gutscheinsystem-friseure',
-      'gutscheinsystem-floristen',
-      'gutscheinsystem-massage-salons',
-      'gutscheinsystem-wellness-clubs'
-    ];
-
-    const deletedCount = await BlogPost.deleteMany({ slug: { $in: slugs } });
-    console.log(`Deleted ${deletedCount.deletedCount} existing landing pages`);
-
-    // Create landing pages
-    const landingPages = [
-      {
-        title: 'Digitales Gutscheinsystem für Friseure – Mehr Umsatz durch automatisierten Gutscheinverkauf',
-        slug: 'gutscheinsystem-friseure',
-        metaTitle: 'Digitales Gutscheinsystem für Friseure | Gutscheinery',
-        metaDescription: 'Automatischer Gutscheinverkauf für Friseursalons. Verkaufen Sie digitale Gutscheine 24/7, ohne Verwaltungsaufwand. Mehr Liquidität und planbare Einnahmen.',
-        content: createLandingPageHTML(landingPageData.friseure),
-        status: 'published',
-        featuredImage: null,
-        author: 'Gutscheinery Team',
-        tags: ['Friseure', 'Digitale Gutscheine', 'Salon-Software'],
-        views: 0
-      },
-      {
-        title: 'Digitales Gutscheinsystem für Floristen – Mehr Liquidität vor Valentinstag und Muttertag',
-        slug: 'gutscheinsystem-floristen',
-        metaTitle: 'Digitales Gutscheinsystem für Floristen | Gutscheinery',
-        metaDescription: 'Verkaufen Sie Blumen-Gutscheine digital und automatisiert. Perfekt für Hochsaisons wie Valentinstag, Muttertag und Weihnachten. Einfache Integration.',
-        content: createLandingPageHTML(landingPageData.floristen),
-        status: 'published',
-        featuredImage: null,
-        author: 'Gutscheinery Team',
-        tags: ['Floristen', 'Blumengeschäft', 'Digitale Gutscheine'],
-        views: 0
-      },
-      {
-        title: 'Digitales Gutscheinsystem für Massage-Salons – Mehr Liquidität und weniger Terminausfälle',
-        slug: 'gutscheinsystem-massage-salons',
-        metaTitle: 'Digitales Gutscheinsystem für Massage-Salons | Gutscheinery',
-        metaDescription: 'Automatisierter Gutscheinverkauf für Massage-Salons. Verkaufen Sie Massage-Gutscheine rund um die Uhr. Reduzieren Sie Terminausfälle und steigern Sie Ihre Einnahmen.',
-        content: createLandingPageHTML(landingPageData.massagesalons),
-        status: 'published',
-        featuredImage: null,
-        author: 'Gutscheinery Team',
-        tags: ['Massage', 'Wellness', 'Spa', 'Digitale Gutscheine'],
-        views: 0
-      },
-      {
-        title: 'Digitales Gutscheinsystem für Wellness-Clubs – Mehr Mitglieder und planbare Liquidität',
-        slug: 'gutscheinsystem-wellness-clubs',
-        metaTitle: 'Digitales Gutscheinsystem für Wellness-Clubs | Gutscheinery',
-        metaDescription: 'Verkaufen Sie Wellness-Gutscheine automatisiert. Perfekt für Fitness-Studios, Spa-Bereiche und Wellness-Clubs. Mehr Liquidität und neue Kunden gewinnen.',
-        content: createLandingPageHTML(landingPageData.wellnessclubs),
-        status: 'published',
-        featuredImage: null,
-        author: 'Gutscheinery Team',
-        tags: ['Wellness', 'Fitness', 'Spa', 'Digitale Gutscheine'],
-        views: 0
-      }
-    ];
-
-    const result = await BlogPost.insertMany(landingPages);
-    console.log(`Successfully inserted ${result.length} landing pages`);
-
-    res.json({
-      success: true,
-      message: `Successfully seeded ${result.length} landing pages`,
-      landingPages: result.map(page => ({
-        id: page._id,
-        title: page.title,
-        slug: page.slug,
-        url: `https://gutscheinery.de/${page.slug}`
-      }))
-    });
-
-  } catch (error) {
-    console.error('Error seeding landing pages:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Error seeding landing pages',
-      error: error.message
-    });
-  }
-});
 
 // POST /api/admin/customer-auth/reset-link
 router.post('/customer-auth/reset-link', requireAdmin, async (req, res) => {
@@ -252,6 +180,177 @@ router.post('/customer-auth/start-password', requireAdmin, async (req, res) => {
     }
 
     return res.status(500).json({ error: 'Startpasswort konnte nicht gesetzt werden.' });
+  }
+});
+
+router.post('/shops', requireAdmin, async (req, res) => {
+  const {
+    email,
+    firstName,
+    lastName,
+    companyName,
+    industry,
+    phone = '',
+    website = '',
+    stripeAccountId = '',
+    companyImageDataUrl,
+    provisionPercent = 8,
+  } = req.body || {};
+
+  const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+  const normalizedFirstName = typeof firstName === 'string' ? firstName.trim() : '';
+  const normalizedLastName = typeof lastName === 'string' ? lastName.trim() : '';
+  const normalizedCompanyName = typeof companyName === 'string' ? companyName.trim() : '';
+  const normalizedIndustry = typeof industry === 'string' ? industry.trim() : '';
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) ||
+      !normalizedFirstName || !normalizedLastName || !normalizedCompanyName || !normalizedIndustry) {
+    return res.status(400).json({ error: 'E-Mail, Vorname, Nachname, Unternehmensname und Branche sind erforderlich.' });
+  }
+
+  const provision = Number(provisionPercent);
+  if (!Number.isFinite(provision) || provision < 0 || provision > 100) {
+    return res.status(400).json({ error: 'Die Provision muss zwischen 0 und 100 Prozent liegen.' });
+  }
+
+  let companyImage;
+  try {
+    companyImage = parseShopImage(companyImageDataUrl);
+  } catch (error) {
+    return res.status(error.statusCode || 400).json({ error: error.message });
+  }
+
+  if (!process.env.FIREBASE_STORAGE_BUCKET) {
+    return res.status(500).json({ error: 'Firebase Storage ist auf dem Server nicht konfiguriert.' });
+  }
+
+  const admin = getFirebaseAdmin();
+  const firestore = admin.firestore();
+  let createdUser;
+  let uploadedImageFile;
+  let imageURL;
+
+  try {
+    createdUser = await admin.auth().createUser({
+      email: normalizedEmail,
+      displayName: `${normalizedFirstName} ${normalizedLastName}`,
+    });
+
+    const slug = await generateUniqueShopSlug(firestore);
+    const uploadedImage = await uploadShopImage(admin, slug, companyImage);
+    uploadedImageFile = uploadedImage.file;
+    imageURL = uploadedImage.imageURL;
+
+    const currentMonth = new Date().toLocaleDateString('de-DE', { year: 'numeric', month: '2-digit' });
+    const voucherTypes = {
+      frei_wert: {
+      typ: 'frei',
+      name: 'Freie Wertangabe',
+      aktiv: true,
+      },
+    };
+
+    const shopData = {
+      email: normalizedEmail,
+      name: `${normalizedFirstName} ${normalizedLastName}`,
+      phone: typeof phone === 'string' ? phone.trim() : '',
+      createdAt: new Date(),
+      registrationFinished: true,
+      isAdmin: false,
+      slug,
+      Provision: provision / 100,
+      Unternehmensdaten: {
+        Vorname: normalizedFirstName,
+        Name: normalizedLastName,
+        Unternehmensname: normalizedCompanyName,
+        Branche: normalizedIndustry,
+        Telefon: typeof phone === 'string' ? phone.trim() : '',
+        Website: typeof website === 'string' ? website.trim() : '',
+      },
+      Checkout: {
+        Unternehmensname: normalizedCompanyName,
+        BildURL: imageURL,
+        GutscheinURL: '',
+        GutscheinDesignURL: '',
+        Dienstleistung: false,
+        Freibetrag: true,
+        Gutscheinarten: voucherTypes,
+        StripeAccountId: typeof stripeAccountId === 'string' ? stripeAccountId.trim() : '',
+        WidgetConfig: {
+          enabled: true,
+          source: 'checkout',
+          customValue: true,
+          displayMode: 'categorized',
+          enableEnglish: false,
+          languageDefault: 'de',
+          customVouchers: [],
+        },
+      },
+      agbAccepted: false,
+      Einnahmen: {
+        monatlich: {
+          [currentMonth]: { verkaufteGutscheine: 0, gesamtUmsatz: 0 },
+        },
+      },
+    };
+
+    const passwordResetLink = await admin.auth().generatePasswordResetLink(normalizedEmail);
+    await firestore.collection('users').doc(createdUser.uid).set(shopData);
+
+    return res.status(201).json({
+      success: true,
+      uid: createdUser.uid,
+      slug,
+      email: normalizedEmail,
+      imageURL,
+      passwordResetLink,
+    });
+  } catch (error) {
+    if (uploadedImageFile) {
+      await uploadedImageFile.delete({ ignoreNotFound: true }).catch((cleanupError) => {
+        console.error('Shopbild konnte nach fehlgeschlagener Shop-Erstellung nicht entfernt werden:', cleanupError);
+      });
+    }
+    if (createdUser) {
+      await admin.auth().deleteUser(createdUser.uid).catch((cleanupError) => {
+        console.error('Firebase-Auth-Nutzer konnte nach fehlgeschlagener Shop-Erstellung nicht entfernt werden:', cleanupError);
+      });
+    }
+
+    console.error('Fehler beim Anlegen des Shops:', error);
+    if (error.code === 'auth/email-already-exists') {
+      return res.status(409).json({ error: 'Zu dieser E-Mail-Adresse existiert bereits ein Firebase-Konto.' });
+    }
+    return res.status(500).json({ error: 'Shop konnte nicht angelegt werden.' });
+  }
+});
+
+router.post('/shops/:shopId/image', requireAdmin, async (req, res) => {
+  let uploadedImageFile;
+
+  try {
+    const admin = getFirebaseAdmin();
+    const shopRef = admin.firestore().collection('users').doc(req.params.shopId);
+    const shopSnapshot = await shopRef.get();
+    if (!shopSnapshot.exists) return res.status(404).json({ error: 'Shop nicht gefunden.' });
+
+    const slug = shopSnapshot.data()?.slug;
+    if (!slug) return res.status(400).json({ error: 'Für diesen Shop ist kein Slug gespeichert.' });
+
+    const image = parseShopImage(req.body?.companyImageDataUrl);
+    const uploadedImage = await uploadShopImage(admin, slug, image);
+    uploadedImageFile = uploadedImage.file;
+    await shopRef.update({ 'Checkout.BildURL': uploadedImage.imageURL });
+
+    return res.json({ success: true, imageURL: uploadedImage.imageURL });
+  } catch (error) {
+    if (uploadedImageFile) {
+      await uploadedImageFile.delete({ ignoreNotFound: true }).catch((cleanupError) => {
+        console.error('Neues Shopbild konnte nach fehlgeschlagenem Update nicht entfernt werden:', cleanupError);
+      });
+    }
+    console.error('Fehler beim Aktualisieren des Shopbilds:', error);
+    return res.status(error.statusCode || 500).json({ error: error.statusCode ? error.message : 'Shopbild konnte nicht gespeichert werden.' });
   }
 });
 

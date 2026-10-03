@@ -1,0 +1,194 @@
+const assert = require('node:assert/strict');
+const { test, beforeEach } = require('node:test');
+const firebaseAdmin = require('../lib/firebaseAdmin');
+const stripeRuntime = require('../lib/stripeRuntime');
+const storage = require('../lib/voucherPdfStorage');
+const pdfGenerator = require('../lib/generateVoucherPdf');
+const previousStorageBucket = process.env.FIREBASE_STORAGE_BUCKET;
+process.env.FIREBASE_STORAGE_BUCKET = 'test-bucket';
+
+function createFirestoreDouble(shopData) {
+  const documents = new Map();
+
+  function ref(path) {
+    return {
+      path,
+      id: path.split('/').at(-1),
+      collection(name) { return collection(`${path}/${name}`); },
+      async get() {
+        const value = documents.get(path);
+        return { exists: Boolean(value), data: () => value };
+      },
+      async update(data) {
+        documents.set(path, { ...(documents.get(path) || {}), ...data });
+      },
+    };
+  }
+
+  function collection(path) {
+    return {
+      doc(id) { return ref(`${path}/${id}`); },
+      where(field, operation, value) {
+        assert.deepEqual([field, operation, value], ['slug', '==', shopData.slug]);
+        return {
+          limit() {
+            return { get: async () => ({ docs: [{ id: 'shop-user-1', data: () => shopData }] }) };
+          },
+        };
+      },
+    };
+  }
+
+  return {
+    documents,
+    collection,
+    async runTransaction(callback) {
+      const writes = [];
+      const transaction = {
+        async get(documentRef) {
+          const value = documents.get(documentRef.path);
+          return { exists: Boolean(value), data: () => value };
+        },
+        async getAll(...refs) {
+          return refs.map((documentRef) => {
+            const value = documents.get(documentRef.path);
+            return { exists: Boolean(value), data: () => value };
+          });
+        },
+        create(documentRef, data) { writes.push({ type: 'create', ref: documentRef, data }); },
+        update(documentRef, data) { writes.push({ type: 'update', ref: documentRef, data }); },
+        set(documentRef, data) { writes.push({ type: 'set', ref: documentRef, data }); },
+      };
+      const result = await callback(transaction);
+      for (const write of writes) {
+        const previous = documents.get(write.ref.path) || {};
+        if (write.type === 'create' && documents.has(write.ref.path)) throw new Error('already exists');
+        documents.set(write.ref.path, write.type === 'create' ? write.data : { ...previous, ...write.data });
+      }
+      return result;
+    },
+  };
+}
+
+const shopData = {
+  slug: 'sandbox-shop',
+  email: '',
+  Provision: 0.08,
+  Unternehmensdaten: { Unternehmensname: 'Sandbox Massage', Website: '' },
+  Checkout: {
+    Unternehmensname: 'Sandbox Massage',
+    BildURL: '',
+    GutscheinDesignURL: '',
+    Freibetrag: true,
+    StripeAccountId: '',
+    Gutscheinarten: {},
+  },
+};
+
+let firestore;
+let sentMail;
+let uploadCalls;
+let paymentIntent;
+const fakeAdmin = {
+  firestore: () => firestore,
+};
+fakeAdmin.firestore.FieldValue = {
+  increment: (amount) => ({ increment: amount }),
+};
+firebaseAdmin.getFirebaseAdmin = () => fakeAdmin;
+stripeRuntime.createStripeClient = () => ({
+  paymentIntents: {
+    async retrieve() { return paymentIntent; },
+  },
+});
+storage.uploadVoucherPdf = async (_pdf, _code, options) => {
+  uploadCalls.push(options);
+  return { downloadURL: 'https://storage.test/voucher.pdf', delete: async () => {} };
+};
+pdfGenerator.generateVoucherPdf = async ({ voucherCode }) => Buffer.from(`%PDF-1.4 ${voucherCode}`);
+require('nodemailer').createTransport = () => ({
+  verify() {},
+  async sendMail(message) {
+    if (sentMail.failNext) {
+      sentMail.failNext = false;
+      throw new Error('SMTP temporary failure');
+    }
+    sentMail.messages.push(message);
+    return { messageId: `mail-${sentMail.messages.length}` };
+  },
+});
+
+const { fulfillPaidVoucher, getPaymentFulfillmentStatus } = require('../lib/fulfillPaidVoucher');
+
+beforeEach(() => {
+  shopData.email = '';
+  firestore = createFirestoreDouble(shopData);
+  firestore.documents.set('users/shop-user-1', shopData);
+  sentMail = { messages: [], failNext: false };
+  uploadCalls = [];
+  paymentIntent = {
+    id: 'pi_sandboxtest',
+    status: 'succeeded',
+    currency: 'eur',
+    amount: 2500,
+    amount_received: 2500,
+    receipt_email: 'buyer@example.com',
+    metadata: {
+      slug: shopData.slug,
+      purchaseType: 'custom',
+      voucherKind: 'custom',
+      voucherTitle: 'Freier Betrag',
+      extraSlug: '',
+    },
+  };
+});
+
+test('fulfills once and exposes the download only after the webhook sends email', async () => {
+  const result = await fulfillPaidVoucher(paymentIntent.id);
+  assert.equal(result.status, 'sent');
+  assert.equal(sentMail.messages.length, 1);
+  assert.equal(firestore.documents.size, 8);
+
+  const status = await getPaymentFulfillmentStatus(paymentIntent.id);
+  assert.equal(status.status, 'sent');
+  assert.equal(status.voucherCode, result.voucherCode);
+  assert.equal(status.downloadURL, result.downloadURL);
+
+  const repeated = await fulfillPaidVoucher(paymentIntent.id);
+  assert.equal(repeated.status, 'sent');
+  assert.equal(repeated.voucherCode, result.voucherCode);
+  assert.equal(sentMail.messages.length, 1);
+  assert.equal(uploadCalls.length, 1);
+});
+
+test('retries email with the same voucher and link after a transient SMTP failure', async () => {
+  sentMail.failNext = true;
+  await assert.rejects(fulfillPaidVoucher(paymentIntent.id), /SMTP temporary failure/);
+  const statusAfterFailure = await getPaymentFulfillmentStatus(paymentIntent.id);
+  assert.equal(statusAfterFailure.status, 'pending_email');
+  const savedBeforeRetry = [...firestore.documents.values()].find((value) => value.paymentIntentId === paymentIntent.id);
+
+  const retried = await fulfillPaidVoucher(paymentIntent.id);
+  assert.equal(retried.status, 'sent');
+  assert.equal(retried.voucherCode, savedBeforeRetry.voucherCode);
+  assert.equal(sentMail.messages.length, 1);
+  assert.equal(uploadCalls.length, 2);
+  assert.deepEqual(uploadCalls[0], uploadCalls[1]);
+});
+
+test('sends the congratulations notification to the shop account email', async () => {
+  shopData.email = 'shop-owner@example.com';
+  const result = await fulfillPaidVoucher(paymentIntent.id);
+
+  assert.equal(result.status, 'sent');
+  assert.equal(sentMail.messages.length, 2);
+  assert.equal(sentMail.messages[1].to, 'shop-owner@example.com');
+  assert.match(sentMail.messages[1].subject, /Herzlichen Glückwunsch/);
+  assert.match(sentMail.messages[1].html, /Gutschein-Code/);
+  assert.match(sentMail.messages[1].html, /Empfänger/);
+});
+
+test.after(() => {
+  if (previousStorageBucket === undefined) delete process.env.FIREBASE_STORAGE_BUCKET;
+  else process.env.FIREBASE_STORAGE_BUCKET = previousStorageBucket;
+});

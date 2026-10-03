@@ -1,9 +1,11 @@
 const express = require('express');
 const router = express.Router();
-const stripe = require('stripe')(process.env.STRIPE_SECRET_KEY);
+const { createStripeClient, getStripeConfig } = require('../lib/stripeRuntime');
+const stripeConfig = getStripeConfig();
+const stripe = createStripeClient();
 
 console.log('DOMAIN:', process.env.DOMAIN);
-console.log('STRIPE_SECRET_KEY:', !!process.env.STRIPE_SECRET_KEY);
+console.log('Stripe-Modus:', stripeConfig.testMode ? 'Sandbox' : 'Live');
 
 router.post('/stripe-connect-link', async (req, res) => {
   const { firebaseUid, email } = req.body;

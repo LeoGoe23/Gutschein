@@ -1,140 +1,20 @@
 require("dotenv").config();
 const express = require("express");
-const querystring = require("querystring");
-const mongoose = require("mongoose");
-const Unternehmen = require("../models/Unternehmen");
+const { createStripeClient, getStripeConfig } = require('../lib/stripeRuntime');
+const { getFirebaseAdmin } = require('../lib/firebaseAdmin');
+const { resolveCheckoutPurchase } = require('../lib/resolveCheckoutPurchase');
+const { fulfillPaidVoucher } = require('../lib/fulfillPaidVoucher');
 
 const router = express.Router();
 
-// optional Mollie API usage if module is installed
-let mollie = null;
-try {
-  const createMollieClient = require("@mollie/api-client");
-  mollie = createMollieClient({ apiKey: process.env.MOLLIE_API_KEY });
-} catch (e) {
-  // module might not be installed in offline environment
-}
-
-const CLIENT_ID = process.env.MOLLIE_CLIENT_ID;
-const CLIENT_SECRET = process.env.MOLLIE_CLIENT_SECRET;
-const DOMAIN = process.env.DOMAIN || "";
-
-// Konto erstellen und in der Datenbank verknüpfen
-router.post("/create-account", async (req, res) => {
-  const { firebaseUid, name, email } = req.body || {};
-  if (!firebaseUid || !name || !email) {
-    return res.status(400).json({ error: "firebaseUid, name und email erforderlich" });
-  }
-  try {
-    let unternehmen = await Unternehmen.findOne({ firebaseUid });
-    if (!unternehmen) {
-      unternehmen = new Unternehmen({ firebaseUid, name, email });
-    }
-    if (!unternehmen.mollieAccountId) {
-      unternehmen.mollieAccountId = new mongoose.Types.ObjectId().toString();
-    }
-    await unternehmen.save();
-    res.json({ accountId: unternehmen.mollieAccountId });
-  } catch (err) {
-    console.error("create-account error", err);
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// OAuth Authorize URL für das Onboarding erzeugen
-router.get("/onboard/:accountId", (req, res) => {
-  const { accountId } = req.params;
-  const redirectUri = `${DOMAIN}/api/zahlung/oauth/callback`;
-  const query = querystring.stringify({
-    response_type: "code",
-    client_id: CLIENT_ID,
-    redirect_uri: redirectUri,
-    scope: "organizations.read organizations.write payments.write onboarding.read",
-    state: accountId,
-  });
-  const url = `https://my.mollie.com/oauth2/authorize?${query}`;
-  res.json({ url });
-});
-
-// OAuth Callback zum Tauschen des Codes gegen Tokens
-router.get("/oauth/callback", async (req, res) => {
-  const { code, state } = req.query;
-  if (!code || !state) {
-    return res.status(400).send("Missing code or state");
-  }
-  try {
-    const body = querystring.stringify({
-      grant_type: "authorization_code",
-      code,
-      redirect_uri: `${DOMAIN}/api/zahlung/oauth/callback`,
-      client_id: CLIENT_ID,
-      client_secret: CLIENT_SECRET,
-    });
-    const resp = await fetch("https://api.mollie.com/oauth2/tokens", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body,
-    });
-    const data = await resp.json();
-    await Unternehmen.findOneAndUpdate(
-      { mollieAccountId: state },
-      { mollieAccessToken: data.access_token, mollieRefreshToken: data.refresh_token }
-    );
-    res.redirect(`${DOMAIN}/success?mollie=connected`);
-  } catch (err) {
-    console.error("OAuth callback error", err);
-    res.status(500).send("OAuth error");
-  }
-});
-
-// Accountdaten abrufen
-router.get("/account/:uid", async (req, res) => {
-  try {
-    const unternehmen = await Unternehmen.findOne({ firebaseUid: req.params.uid });
-    if (unternehmen && unternehmen.mollieAccountId) {
-      return res.json({ accountId: unternehmen.mollieAccountId });
-    }
-    res.json({});
-  } catch (err) {
-    console.error("account lookup error", err);
-    res.status(500).json({ error: err.message });
-  }
-});
-
-router.post("/create-payment", async (req, res) => {
-  const { amount, customerEmail, method } = req.body;
-  if (amount == null || !customerEmail || !method) {
-    return res.status(400).json({ error: "amount, customerEmail und method sind erforderlich" });
-  }
-  if (!mollie) {
-    return res.status(501).json({ error: "Mollie client not available" });
-  }
-  try {
-    const payment = await mollie.payments.create({
-      amount: { value: (amount / 100).toFixed(2), currency: "EUR" },
-      description: "Gutschein",
-      redirectUrl: `${process.env.DOMAIN}/success`,
-      webhookUrl: `${process.env.DOMAIN}/api/webhook`,
-      method,
-      metadata: { customerEmail }
-    });
-    res.json({ paymentUrl: payment._links.checkout.href });
-  } catch (err) {
-    console.error("Mollie-Fehler:", err);
-    res.status(500).json({ error: err.message });
-  }
-  });
-
-const stripe = require('stripe')(process.env.STRIPE_SECRET_KEY);
-
-const IS_TEST_MODE = process.env.STRIPE_TEST_MODE === 'true';
-const STRIPE_KEY = IS_TEST_MODE ? process.env.STRIPE_TEST_SECRET_KEY : process.env.STRIPE_SECRET_KEY;
+const stripeConfig = getStripeConfig();
+const stripe = createStripeClient();
 
 router.get('/test-mode-status', async (req, res) => {
   try {
     res.json({
-      testMode: IS_TEST_MODE,
-      message: IS_TEST_MODE ? 'Test-Modus aktiv' : 'Live-Modus aktiv'
+      testMode: stripeConfig.testMode,
+      message: stripeConfig.testMode ? 'Sandbox aktiv' : 'Live-Modus aktiv'
     });
   } catch (err) {
     console.error('Fehler beim Abrufen des Test-Mode Status:', err);
@@ -142,27 +22,76 @@ router.get('/test-mode-status', async (req, res) => {
   }
 });
 
+router.post('/complete-payment', async (req, res) => {
+  const { paymentIntentId, slug } = req.body || {};
+  if (typeof paymentIntentId !== 'string' || !/^pi_[A-Za-z0-9]+$/.test(paymentIntentId) || typeof slug !== 'string' || !slug) {
+    return res.status(400).json({ error: 'PaymentIntent-ID und Shop-Slug sind erforderlich.' });
+  }
+
+  try {
+    const shops = await getFirebaseAdmin().firestore()
+      .collection('users')
+      .where('slug', '==', slug)
+      .limit(1)
+      .get();
+    const shop = shops.docs[0]?.data();
+    if (!shop) return res.status(404).json({ error: 'Shop nicht gefunden.' });
+
+    const stripeAccountId = typeof shop.Checkout?.StripeAccountId === 'string'
+      ? shop.Checkout.StripeAccountId.trim()
+      : '';
+    const result = await fulfillPaidVoucher(paymentIntentId, stripeAccountId, slug);
+    return res.json(result);
+  } catch (error) {
+    if (error.statusCode === 503) return res.status(202).json({ status: 'processing' });
+    console.error('Payment-Intent-Fulfillment fehlgeschlagen:', error.message);
+    return res.status(error.statusCode || 500).json({ error: error.statusCode ? error.message : 'Gutschein wird noch verarbeitet.' });
+  }
+});
+
 router.post('/create-payment-intent', async (req, res) => {
-  const { amount, customerEmail, stripeAccountId, slug, provision } = req.body || {};
+  const { amount, stripeAccountId: requestedStripeAccountId, slug, purchaseType, voucherTitle, extraSlug } = req.body || {};
 
   const amountInCents = Math.round(Number(amount));
   if (!Number.isFinite(amountInCents) || amountInCents <= 0) {
     return res.status(400).json({ error: 'Ungültiger Betrag' });
-  }
-  if (!customerEmail || typeof customerEmail !== 'string' || !customerEmail.includes('@')) {
-    return res.status(400).json({ error: 'Ungültige E-Mail' });
   }
   if (!slug) {
     return res.status(400).json({ error: 'Slug fehlt' });
   }
 
   try {
-    const stripeInstance = require('stripe')(STRIPE_KEY);
-    const provisionRate = provision || 0.08;
+    const shops = await getFirebaseAdmin().firestore()
+      .collection('users')
+      .where('slug', '==', slug)
+      .limit(1)
+      .get();
+    const shopDocument = shops.docs[0];
+    if (!shopDocument) return res.status(404).json({ error: 'Shop nicht gefunden.' });
+
+    let purchase;
+    try {
+      purchase = resolveCheckoutPurchase(shopDocument.data(), {
+        amountInCents,
+        purchaseType,
+        voucherTitle,
+        extraSlug,
+      });
+    } catch (error) {
+      return res.status(error.statusCode || 400).json({ error: error.message });
+    }
+
+    if (requestedStripeAccountId && requestedStripeAccountId !== purchase.stripeAccountId) {
+      return res.status(400).json({ error: 'Das Stripe-Konto stimmt nicht mit dem Shop überein.' });
+    }
+
+    const stripeInstance = stripe;
+    const provisionRate = purchase.provision;
     const provisionAmount = Math.round(amountInCents * provisionRate);
+    const stripeAccountId = purchase.stripeAccountId;
 
     let paymentMethodTypes = ['card'];
-    if (IS_TEST_MODE) {
+    if (stripeConfig.testMode) {
       paymentMethodTypes = ['card', 'sepa_debit'];
     } else if (stripeAccountId) {
       try {
@@ -183,11 +112,13 @@ router.post('/create-payment-intent', async (req, res) => {
     const paymentIntentConfig = {
       amount: amountInCents,
       currency: 'eur',
-      receipt_email: customerEmail,
       payment_method_types: paymentMethodTypes,
       metadata: {
         slug,
-        customerEmail,
+        purchaseType: purchase.purchaseType,
+        voucherKind: purchase.voucherKind,
+        voucherTitle: purchase.voucherTitle,
+        extraSlug: purchase.extraSlug,
         provisionAmount: String(provisionAmount),
         originalAmount: String(amountInCents / 100)
       }
@@ -204,14 +135,14 @@ router.post('/create-payment-intent', async (req, res) => {
 
       return res.json({
         clientSecret: paymentIntent.client_secret,
-        testMode: IS_TEST_MODE
+        testMode: stripeConfig.testMode
       });
     }
 
     const paymentIntent = await stripeInstance.paymentIntents.create(paymentIntentConfig);
     return res.json({
       clientSecret: paymentIntent.client_secret,
-      testMode: IS_TEST_MODE
+      testMode: stripeConfig.testMode
     });
   } catch (err) {
     console.error('Stripe Payment Intent Fehler:', err);
@@ -247,10 +178,7 @@ router.post('/create-stripe-session', async (req, res) => {
       success_url: `${process.env.DOMAIN}/checkout/${slug}?success=true&session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${process.env.DOMAIN}/checkout/${slug}?canceled=true`,
       payment_intent_data: {
-        application_fee_amount: provisionAmount, // <--- Provision an Plattform
-        transfer_data: {
-          destination: 'acct_1RhHIGJTiwdsp5bo' // <--- DEIN Plattformkonto erhält die Gebühr
-        }
+        application_fee_amount: provisionAmount
       }
     }, {
       stripeAccount: stripeAccountId
