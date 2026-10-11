@@ -5,6 +5,7 @@ import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import SmartphoneIcon from '@mui/icons-material/Smartphone';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { HomeActionButton } from './HomeExperience';
+import { ContactRequestLink } from './components/ContactRequestProvider';
 
 export function HomeHeroCopy() {
   return (
@@ -105,7 +106,7 @@ export function HomeFaq() {
   );
 }
 
-export function HomeFooter() {
+export function HomeFooter({ interactive = true }: { interactive?: boolean }) {
   return (
     <footer className={styles.footer}>
       <div className={styles.footerGrid}>
@@ -113,8 +114,8 @@ export function HomeFooter() {
           <h2>GutscheinFabrik</h2>
           <p>Die Plattform für digitale Gutscheine. Einfach. Schnell. Flexibel. Für Unternehmen und Kunden.</p>
         </div>
-        <div><h3>Unternehmen</h3><nav aria-label="Unternehmen"><HomeActionButton action="login" className={styles.footerLink}>Für Partner</HomeActionButton><a href="#vorteile">Vorteile</a><Link href="/kontakt">Kontakt</Link></nav></div>
-        <div><h3>Entdecken</h3><nav aria-label="Entdecken"><a href="#widget-demo">Demo ansehen</a><Link href="/app-info">Gutschein-Manager</Link><HomeActionButton action="cookies" className={styles.footerLink}>Cookie-Einstellungen</HomeActionButton></nav></div>
+        <div><h3>Unternehmen</h3><nav aria-label="Unternehmen">{interactive ? <HomeActionButton action="login" className={styles.footerLink}>Für Partner</HomeActionButton> : <Link href="/?login=true">Für Partner</Link>}<Link href="/#vorteile">Vorteile</Link><ContactRequestLink>Kontakt</ContactRequestLink></nav></div>
+        <div><h3>Entdecken</h3><nav aria-label="Entdecken"><Link href="/#widget-demo">Demo ansehen</Link><Link href="/app-info">Gutschein-Manager</Link><Link href="/blog">Blog</Link>{interactive ? <HomeActionButton action="cookies" className={styles.footerLink}>Cookie-Einstellungen</HomeActionButton> : <Link href="/?cookie-settings=true">Cookie-Einstellungen</Link>}</nav></div>
         <div><h3>Rechtliches</h3><nav aria-label="Rechtliches"><Link href="/agb">AGB</Link><Link href="/datenschutz">Datenschutz</Link><Link href="/impressum">Impressum</Link></nav></div>
         <div className={styles.footerContact}><h3>Kontakt</h3><p>GutscheinFabrik GbR<br />Leonhard Götz<br />Konrad Blersch<br />Stünzbach 4a<br />Buch am Erlbach</p></div>
       </div>

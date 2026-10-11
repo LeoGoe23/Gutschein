@@ -1,19 +1,20 @@
 'use client';
 
-import { createContext, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import dynamic from 'next/dynamic';
 import {
-  Alert, Avatar, Box, Button, CircularProgress,
+  Avatar, Box, Button, CircularProgress,
   Dialog, DialogActions, DialogContent, DialogTitle, Drawer, FormControlLabel,
   IconButton, List, ListItemButton, ListItemText, Menu, MenuItem, Stack,
-  Switch, TextField, Tooltip, Typography,
+  Switch, Tooltip, Typography,
 } from '@mui/material';
 import MenuIcon from '@mui/icons-material/Menu';
 import { signOut } from 'firebase/auth';
 import useAuth from './profil/_lib/useAuth';
 import { auth } from './firebaseAuth';
+import { useContactRequest } from './components/ContactRequestProvider';
 
 const LoginModal = dynamic(() => import('./profil/_components/LoginModal'), { ssr: false });
 
@@ -35,10 +36,9 @@ type Props = { heroCopy: ReactNode; benefits: ReactNode; appSection: ReactNode; 
 export default function HomeExperience({ heroCopy, benefits, appSection, widgetHeading, faq, footer }: Props) {
   const router = useRouter();
   const user = useAuth();
+  const { openContactRequest } = useContactRequest();
   const [loginOpen, setLoginOpen] = useState(false);
   const [resetPasswordOpen, setResetPasswordOpen] = useState(false);
-  const [contactOpen, setContactOpen] = useState(false);
-  const [contactSource, setContactSource] = useState('Startseite');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
   const [cookieDialogOpen, setCookieDialogOpen] = useState(false);
@@ -64,9 +64,14 @@ export default function HomeExperience({ heroCopy, benefits, appSection, widgetH
     const timer = window.setTimeout(() => {
       const params = new URLSearchParams(window.location.search);
       const resetPassword = params.get('reset-password') === 'true';
-      if (resetPassword || params.get('login') === 'true') {
+      const loginRequested = params.get('login') === 'true';
+      const cookieSettingsRequested = params.get('cookie-settings') === 'true';
+      if (resetPassword || loginRequested) {
         setLoginOpen(true);
         if (resetPassword) setResetPasswordOpen(true);
+      }
+      if (cookieSettingsRequested) setCookieSettingsOpen(true);
+      if (resetPassword || loginRequested || cookieSettingsRequested) {
         window.history.replaceState(window.history.state, '', window.location.pathname);
       }
     }, 0);
@@ -92,11 +97,6 @@ export default function HomeExperience({ heroCopy, benefits, appSection, widgetH
     window.addEventListener('message', handleWidgetMessage);
     return () => window.removeEventListener('message', handleWidgetMessage);
   }, []);
-
-  const openContact = (source: string) => {
-    setContactSource(source);
-    setContactOpen(true);
-  };
 
   const scrollTo = (sectionId: string) => {
     if (sectionId === 'widget-demo') setWidgetVisible(true);
@@ -124,7 +124,7 @@ export default function HomeExperience({ heroCopy, benefits, appSection, widgetH
   };
 
   return (
-    <HomeActionsContext.Provider value={{ openContact, openLogin: () => setLoginOpen(true), openCookies: () => setCookieSettingsOpen(true) }}>
+    <HomeActionsContext.Provider value={{ openContact: openContactRequest, openLogin: () => setLoginOpen(true), openCookies: () => setCookieSettingsOpen(true) }}>
     <Box sx={{ width: '100%', overflowX: 'hidden', color: '#222' }}>
       <Box component="main">
         <Box component="section" sx={{ position: 'relative', overflow: 'hidden', bgcolor: '#f4f4f4', height: { md: '100svh' } }}>
@@ -135,7 +135,8 @@ export default function HomeExperience({ heroCopy, benefits, appSection, widgetH
             </Box>
             <Stack direction="row" spacing={3} sx={{ display: { xs: 'none', md: 'flex' }, alignItems: 'center' }}>
               <Button onClick={() => scrollTo('vorteile')} color="inherit">Vorteile</Button>
-              <Button href="/kontakt" color="inherit">Kontakt</Button>
+              <Button href="/blog" color="inherit">Blog</Button>
+              <Button onClick={() => openContactRequest('Startseiten-Navigation')} color="inherit">Kontakt</Button>
               {user ? (
                 <>
                   <Tooltip title="Konto">
@@ -161,7 +162,8 @@ export default function HomeExperience({ heroCopy, benefits, appSection, widgetH
           <Drawer anchor="left" open={drawerOpen} onClose={() => setDrawerOpen(false)}>
             <List sx={{ width: 280, pt: 2 }}>
               <ListItemButton onClick={() => scrollTo('vorteile')}><ListItemText primary="Vorteile" /></ListItemButton>
-              <ListItemButton component="a" href="/kontakt" onClick={() => setDrawerOpen(false)}><ListItemText primary="Kontakt" /></ListItemButton>
+              <ListItemButton component="a" href="/blog" onClick={() => setDrawerOpen(false)}><ListItemText primary="Blog" /></ListItemButton>
+              <ListItemButton onClick={() => { setDrawerOpen(false); openContactRequest('Mobile Startseiten-Navigation'); }}><ListItemText primary="Kontakt" /></ListItemButton>
               {user && <ListItemButton component="a" href="/profil" onClick={() => setDrawerOpen(false)}><ListItemText primary="Mein Profil" /></ListItemButton>}
               {user ? (
                 <ListItemButton onClick={() => { setDrawerOpen(false); void handleLogout(); }}><ListItemText primary="Abmelden" /></ListItemButton>
@@ -177,7 +179,7 @@ export default function HomeExperience({ heroCopy, benefits, appSection, widgetH
                 {heroCopy}
                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ justifyContent: { xs: 'center', md: 'flex-start' } }}>
                   <Button variant="contained" size="large" onClick={() => scrollTo('widget-demo')} sx={{ bgcolor: '#4f46e5', px: 3, py: 1.4, borderRadius: 2, fontSize: '1rem', textTransform: 'none', boxShadow: '0 6px 14px rgba(0,0,0,0.15)', '&:hover': { bgcolor: '#4338ca', transform: 'translateY(-2px)' } }}>Demo starten</Button>
-                  <Button variant="outlined" size="large" onClick={() => openContact('Hero-Sektion')} sx={{ px: 3, py: 1.4, borderRadius: 2, fontSize: '1rem', textTransform: 'none', borderColor: '#4f46e5', color: '#4f46e5' }}>Kontakt aufnehmen</Button>
+                  <Button variant="outlined" size="large" onClick={() => openContactRequest('Hero-Sektion')} sx={{ px: 3, py: 1.4, borderRadius: 2, fontSize: '1rem', textTransform: 'none', borderColor: '#4f46e5', color: '#4f46e5' }}>Kontakt aufnehmen</Button>
                 </Stack>
               </Stack>
             </Box>
@@ -219,8 +221,6 @@ export default function HomeExperience({ heroCopy, benefits, appSection, widgetH
 
       {footer}
       {loginOpen && <LoginModal open={loginOpen} onClose={() => { setLoginOpen(false); setResetPasswordOpen(false); }} openResetPassword={resetPasswordOpen} />}
-      <HomeContactDialog open={contactOpen} source={contactSource} onClose={() => setContactOpen(false)} />
-
       <Dialog open={cookieDialogOpen && !cookieSettingsOpen} onClose={() => acceptCookieConsent('technical')} maxWidth="sm">
         <DialogTitle sx={{ fontWeight: 750 }}>Wir verwenden essenzielle Cookies</DialogTitle>
         <DialogContent><Typography variant="body2" sx={{ lineHeight: 1.6 }}>Wir verwenden Cookies, um unsere Website nutzerfreundlich zu gestalten und fortlaufend zu verbessern. Sie können Ihre Einstellungen jederzeit ändern.</Typography></DialogContent>
@@ -245,62 +245,5 @@ export default function HomeExperience({ heroCopy, benefits, appSection, widgetH
       </Dialog>
     </Box>
     </HomeActionsContext.Provider>
-  );
-}
-
-function HomeContactDialog({ open, onClose, source }: { open: boolean; onClose: () => void; source: string }) {
-  const [form, setForm] = useState({ name: '', email: '', telefon: '', nachricht: '' });
-  const [sending, setSending] = useState(false);
-  const [success, setSuccess] = useState(false);
-  const [error, setError] = useState('');
-
-  const close = () => {
-    if (sending) return;
-    setForm({ name: '', email: '', telefon: '', nachricht: '' });
-    setSuccess(false);
-    setError('');
-    onClose();
-  };
-
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) {
-      setError('Bitte eine gültige E-Mail-Adresse eingeben.');
-      return;
-    }
-    setSending(true);
-    setError('');
-    try {
-      const [{ addDoc, collection }, { db }] = await Promise.all([import('firebase/firestore'), import('./firebase')]);
-      await addDoc(collection(db, 'kontaktanfragen'), { ...form, source, timestamp: new Date().toISOString(), status: 'neu' });
-      setSuccess(true);
-    } catch {
-      setError('Fehler beim Senden. Bitte versuchen Sie es erneut.');
-    } finally {
-      setSending(false);
-    }
-  };
-
-  return (
-    <Dialog open={open} onClose={close} maxWidth="sm" fullWidth>
-      <DialogTitle sx={{ fontSize: '1.5rem', fontWeight: 750 }}>Kontaktieren Sie uns</DialogTitle>
-      <DialogContent>
-        {success ? (
-          <Alert severity="success" sx={{ mt: 1 }}>Vielen Dank! Wir melden uns in Kürze bei Ihnen.</Alert>
-        ) : (
-          <Box component="form" id="home-contact-form" onSubmit={submit} sx={{ display: 'grid', gap: 2, pt: 1 }}>
-            {error && <Alert severity="error">{error}</Alert>}
-            <TextField label="Name" value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} required disabled={sending} />
-            <TextField label="E-Mail" type="email" value={form.email} onChange={(event) => setForm((current) => ({ ...current, email: event.target.value }))} required disabled={sending} />
-            <TextField label="Telefon (optional)" value={form.telefon} onChange={(event) => setForm((current) => ({ ...current, telefon: event.target.value }))} disabled={sending} />
-            <TextField label="Nachricht (optional)" value={form.nachricht} onChange={(event) => setForm((current) => ({ ...current, nachricht: event.target.value }))} multiline rows={4} disabled={sending} />
-          </Box>
-        )}
-      </DialogContent>
-      <DialogActions sx={{ px: 3, pb: 2.5 }}>
-        <Button onClick={close} disabled={sending}>Schließen</Button>
-        {!success && <Button type="submit" form="home-contact-form" variant="contained" disabled={sending}>{sending ? 'Wird gesendet …' : 'Absenden'}</Button>}
-      </DialogActions>
-    </Dialog>
   );
 }

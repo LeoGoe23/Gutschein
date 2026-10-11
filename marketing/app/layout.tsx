@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import ThemeRegistry from './ThemeRegistry';
+import ContactRequestProvider from './components/ContactRequestProvider';
 import Header from './components/Header';
 import Footer from './components/Footer';
 
@@ -43,9 +44,11 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <body className="min-h-full flex flex-col">
         <ThemeRegistry>
-          <Header />
-          {children}
-          <Footer />
+          <ContactRequestProvider>
+            <Header />
+            {children}
+            <Footer />
+          </ContactRequestProvider>
         </ThemeRegistry>
       </body>
     </html>

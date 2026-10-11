@@ -3,12 +3,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Box, Button, Typography, TextField, InputAdornment, Stack,
-  Dialog, DialogTitle, DialogContent, DialogActions, Alert, CircularProgress
 } from '@mui/material';
-import { collection, addDoc } from 'firebase/firestore';
-import { db } from '../firebase';
 import WhatsAppIcon from '@mui/icons-material/WhatsApp';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
+import { useContactRequest } from '../components/ContactRequestProvider';
 
 const WHATSAPP_URL = 'https://wa.me/4915776394652';
 const WHATSAPP_DISPLAY = '+49 1577 6394652';
@@ -21,133 +19,9 @@ const currencyFormatter = new Intl.NumberFormat('de-DE', {
   maximumFractionDigits: 0,
 });
 
-interface AnalyseModalProps {
-  open: boolean;
-  onClose: () => void;
-  source: string;
-}
-
-function AnalyseModal({ open, onClose, source }: AnalyseModalProps) {
-  const [email, setEmail] = useState('');
-  const [website, setWebsite] = useState('');
-  const [sending, setSending] = useState(false);
-  const [success, setSuccess] = useState(false);
-  const [error, setError] = useState('');
-
-  const handleClose = () => {
-    setEmail('');
-    setWebsite('');
-    setSuccess(false);
-    setError('');
-    onClose();
-  };
-
-  const handleSubmit = async () => {
-    if (!email || !website) {
-      setError('Bitte E-Mail und Website ausfüllen');
-      return;
-    }
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(email)) {
-      setError('Bitte gültige E-Mail-Adresse eingeben');
-      return;
-    }
-
-    setSending(true);
-    setError('');
-
-    try {
-      await addDoc(collection(db, 'analyseAnfragen'), {
-        email,
-        website,
-        source,
-        timestamp: new Date().toISOString(),
-        status: 'neu'
-      });
-      setSuccess(true);
-    } catch (err) {
-      console.error('Fehler beim Senden der Analyse-Anfrage:', err);
-      setError('Fehler beim Senden. Bitte versuchen Sie es erneut.');
-    } finally {
-      setSending(false);
-    }
-  };
-
-  return (
-    <Dialog
-      open={open}
-      onClose={handleClose}
-      maxWidth="sm"
-      fullWidth
-      slotProps={{ paper: { sx: { borderRadius: '1.5rem', p: 1 } } }}
-    >
-      <DialogTitle sx={{ fontWeight: 700, fontSize: '1.4rem', color: '#111827' }}>
-        Kostenlose Analyse anfragen
-      </DialogTitle>
-      <DialogContent>
-        {success ? (
-          <Alert severity="success" sx={{ borderRadius: '0.75rem', fontSize: '1rem' }}>
-            Vielen Dank! Ihre Anfrage wurde erfolgreich übermittelt. Wir melden uns anschließend persönlich bei Ihnen, sobald die Analyse bearbeitet wird.
-          </Alert>
-        ) : (
-          <Box sx={{ pt: 0.5 }}>
-            <Typography sx={{ color: '#555', mb: 3 }}>
-              Wir analysieren kostenlos Ihre Website, relevante Keywords und Ihre Positionen in der Branche. Zusätzlich vergleichen wir die Nachfrage nach Gutscheinen in Ihrer Region und zeigen Ihnen, welches Potenzial für Ihr Unternehmen realistisch ist.
-            </Typography>
-            {error && (
-              <Alert severity="error" sx={{ mb: 2, borderRadius: '0.75rem' }}>{error}</Alert>
-            )}
-            <TextField
-              label="E-Mail *"
-              type="email"
-              fullWidth
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              disabled={sending}
-              sx={{ mb: 2.5, '& .MuiOutlinedInput-root': { borderRadius: '0.75rem' } }}
-            />
-            <TextField
-              label="Ihre Website *"
-              fullWidth
-              placeholder="www.ihre-website.de"
-              value={website}
-              onChange={(e) => setWebsite(e.target.value)}
-              disabled={sending}
-              sx={{ '& .MuiOutlinedInput-root': { borderRadius: '0.75rem' } }}
-            />
-          </Box>
-        )}
-      </DialogContent>
-      <DialogActions sx={{ px: 3, pb: 2 }}>
-        <Button onClick={handleClose} sx={{ textTransform: 'none', color: '#555' }}>
-          {success ? 'Schließen' : 'Abbrechen'}
-        </Button>
-        {!success && (
-          <Button
-            onClick={handleSubmit}
-            variant="contained"
-            disabled={sending}
-            startIcon={sending ? <CircularProgress size={18} color="inherit" /> : null}
-            sx={{
-              backgroundColor: '#4F46E5',
-              textTransform: 'none',
-              borderRadius: '0.75rem',
-              px: 3,
-              '&:hover': { backgroundColor: '#4338CA' },
-            }}
-          >
-            Absenden
-          </Button>
-        )}
-      </DialogActions>
-    </Dialog>
-  );
-}
-
 export default function GutscheineErklaert() {
   const [umsatz, setUmsatz] = useState('10000');
-  const [modalOpen, setModalOpen] = useState(false);
-  const [modalSource, setModalSource] = useState('Auto-Popup');
+  const { openContactRequest } = useContactRequest();
 
   const potenzial = useMemo(() => {
     const value = parseFloat(umsatz.replace(/[^0-9.,]/g, '').replace(',', '.'));
@@ -156,27 +30,23 @@ export default function GutscheineErklaert() {
   }, [umsatz]);
 
   const openModal = (source: string) => {
-    setModalSource(source);
-    setModalOpen(true);
     sessionStorage.setItem(AUTO_POPUP_SESSION_KEY, 'true');
+    openContactRequest(source);
   };
 
   useEffect(() => {
     if (sessionStorage.getItem(AUTO_POPUP_SESSION_KEY)) return;
     const timer = setTimeout(() => {
       if (!sessionStorage.getItem(AUTO_POPUP_SESSION_KEY)) {
-        setModalSource('Auto-Popup');
-        setModalOpen(true);
         sessionStorage.setItem(AUTO_POPUP_SESSION_KEY, 'true');
+        openContactRequest('Auto-Popup');
       }
     }, AUTO_POPUP_DELAY_MS);
     return () => clearTimeout(timer);
-  }, []);
+  }, [openContactRequest]);
 
   return (
     <Box sx={{ width: '100%', overflowX: 'hidden', fontFamily: 'system-ui, sans-serif', backgroundColor: '#f4f4f4' }}>
-      <AnalyseModal open={modalOpen} onClose={() => setModalOpen(false)} source={modalSource} />
-
       {/* Persistent WhatsApp CTA */}
       <Box
         component="a"

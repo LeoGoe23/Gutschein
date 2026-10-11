@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import ContactForm from './ContactForm';
+import { redirect } from 'next/navigation';
 
 export const metadata: Metadata = {
   alternates: { canonical: '/kontakt' },
@@ -9,5 +9,5 @@ export const metadata: Metadata = {
 };
 
 export default function KontaktPage() {
-  return <ContactForm />;
+  redirect('/?contact=true');
 }

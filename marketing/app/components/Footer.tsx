@@ -3,14 +3,15 @@
 import { Box, Container, Typography, Link as MuiLink } from '@mui/material';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { ContactRequestLink } from './ContactRequestProvider';
 
-const MARKETING_ROUTES = new Set(['/agb', '/app-info', '/datenschutz', '/gutscheine-erklaert', '/impressum', '/kontakt', '/']);
+const MARKETING_ROUTES = new Set(['/agb', '/app-info', '/blog', '/datenschutz', '/gutscheine-erklaert', '/impressum', '/kontakt', '/']);
 
 export default function Footer() {
   const pathname = usePathname();
   const segments = pathname?.split('/').filter(Boolean) || [];
   const isRootExtraRoute = segments.length === 1 && !MARKETING_ROUTES.has(pathname || '');
-  if (pathname?.startsWith('/profil') || pathname?.startsWith('/admin') || pathname?.startsWith('/checkout/') || pathname?.startsWith('/extra/') || pathname?.startsWith('/embed/') || isRootExtraRoute || pathname === '/') return null;
+  if (pathname?.startsWith('/profil') || pathname?.startsWith('/admin') || pathname?.startsWith('/checkout/') || pathname?.startsWith('/extra/') || pathname?.startsWith('/embed/') || pathname?.startsWith('/blog') || isRootExtraRoute || pathname === '/') return null;
 
   return (
     <Box component="footer" sx={{ borderTop: '1px solid #eee', py: 4, mt: 'auto' }}>
@@ -19,7 +20,8 @@ export default function Footer() {
           © {new Date().getFullYear()} Gutscheinery
         </Typography>
         <Box sx={{ display: 'flex', gap: 2 }}>
-          <MuiLink component={Link} href="/kontakt" underline="hover" color="text.secondary">Kontakt</MuiLink>
+          <MuiLink component={Link} href="/blog" underline="hover" color="text.secondary">Blog</MuiLink>
+          <MuiLink component={ContactRequestLink} underline="hover" color="text.secondary">Kontakt</MuiLink>
           <MuiLink component={Link} href="/agb" underline="hover" color="text.secondary">AGB</MuiLink>
           <MuiLink component={Link} href="/datenschutz" underline="hover" color="text.secondary">Datenschutz</MuiLink>
           <MuiLink component={Link} href="/impressum" underline="hover" color="text.secondary">Impressum</MuiLink>
