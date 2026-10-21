@@ -9,15 +9,21 @@ import {
   Box,
   Button,
   CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  IconButton,
   ToggleButton,
   ToggleButtonGroup,
   Typography,
 } from '@mui/material';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import { doc, increment, updateDoc } from 'firebase/firestore';
 import { collection, setDoc } from 'firebase/firestore';
 import { db } from '../../firebase';
-import { CheckoutData, Dienstleistung, loadCheckoutDataBySlug } from '../lib/checkoutData';
+import { CheckoutData, Dienstleistung, DienstleistungVariante, loadCheckoutDataBySlug } from '../lib/checkoutData';
 import PaymentForm from './PaymentForm';
 import SuccessExperience from './SuccessExperience';
 
@@ -27,11 +33,22 @@ type SelectedDienstleistung = {
   price: string;
   varianteName?: string;
 };
+type CheckoutInfoDialog = {
+  title: string;
+  description: string;
+  service: Dienstleistung;
+  variant?: DienstleistungVariante;
+};
 
 type Props = {
   slug: string;
   search: string;
 };
+
+function checkoutInfoText(service: Dienstleistung, variant?: DienstleistungVariante) {
+  const serviceDescription = service.longDesc.trim() === service.shortDesc.trim() ? '' : service.longDesc.trim();
+  return [serviceDescription, variant?.beschreibung?.trim()].filter(Boolean).join('\n\n');
+}
 
 async function trackWebsiteHit(userId: string) {
   const now = new Date();
@@ -58,6 +75,7 @@ export default function CheckoutExperience({ slug, search }: Props) {
   const [loadError, setLoadError] = useState('');
   const [betrag, setBetrag] = useState<number | null>(null);
   const [selectedDienstleistung, setSelectedDienstleistung] = useState<SelectedDienstleistung | null>(null);
+  const [infoDialog, setInfoDialog] = useState<CheckoutInfoDialog | null>(null);
   const [gutscheinType, setGutscheinType] = useState<'wert' | 'dienstleistung'>('wert');
   const [expandedAccordion, setExpandedAccordion] = useState<string | false>(false);
   const [showPaymentForm, setShowPaymentForm] = useState(false);
@@ -124,7 +142,7 @@ export default function CheckoutExperience({ slug, search }: Props) {
           prefilledServiceIndex = index;
           prefilledService = {
             shortDesc: `${service.shortDesc} - ${matchingVariant.name}`,
-            longDesc: matchingVariant.beschreibung || service.longDesc,
+            longDesc: checkoutInfoText(service, matchingVariant) || service.longDesc,
             price: matchingVariant.preis,
             varianteName: matchingVariant.name,
           };
@@ -220,10 +238,33 @@ export default function CheckoutExperience({ slug, search }: Props) {
     setBetrag(Number(variant.preis));
     setSelectedDienstleistung({
       shortDesc: `${service.shortDesc} - ${variant.name}`,
-      longDesc: variant.beschreibung || service.longDesc,
+      longDesc: checkoutInfoText(service, variant) || service.longDesc,
       price: variant.preis,
       varianteName: variant.name,
     });
+  };
+
+  const buyInfoGutschein = () => {
+    if (!infoDialog) return;
+    const selected = infoDialog.variant
+      ? {
+          shortDesc: `${infoDialog.service.shortDesc} - ${infoDialog.variant.name}`,
+          longDesc: checkoutInfoText(infoDialog.service, infoDialog.variant) || infoDialog.service.longDesc,
+          price: infoDialog.variant.preis,
+          varianteName: infoDialog.variant.name,
+        }
+      : {
+          shortDesc: infoDialog.service.shortDesc,
+          longDesc: infoDialog.service.longDesc,
+          price: infoDialog.service.price || '',
+        };
+
+    setGutscheinType('dienstleistung');
+    setBetrag(Number(selected.price));
+    setSelectedDienstleistung(selected);
+    localStorage.setItem('selectedDienstleistung', JSON.stringify(selected));
+    setInfoDialog(null);
+    setShowPaymentForm(true);
   };
 
   const handlePaymentSuccess = (amount: number, _email: string, intentId: string) => {
@@ -296,19 +337,26 @@ export default function CheckoutExperience({ slug, search }: Props) {
                           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
                             {service.varianten?.map((variant, variantIndex) => {
                               const selected = selectedDienstleistung?.shortDesc === `${service.shortDesc} - ${variant.name}`;
+                              const description = checkoutInfoText(service, variant);
                               return (
-                                <Button key={`${variant.name}-${variantIndex}`} variant={selected ? 'contained' : 'outlined'} onClick={() => selectVariant(service, variant)} sx={{ borderRadius: 2, px: 3, py: 1.5, textTransform: 'none', textAlign: 'left', justifyContent: 'space-between', display: 'flex', fontWeight: 500, boxShadow: selected ? 3 : 0, borderColor: '#bdbdbd', bgcolor: selected ? '#1976d2' : '#fff', color: selected ? '#fff' : '#222', '&:hover': { bgcolor: selected ? '#1565c0' : '#f5f5f5', boxShadow: 2 } }}>
-                                  <span>{variant.name}</span><span style={{ fontWeight: 700 }}>{variant.preis}€</span>
-                                </Button>
+                                <Box key={`${variant.name}-${variantIndex}`} sx={{ display: 'flex', alignItems: 'stretch', gap: 0.5 }}>
+                                  <Button variant={selected ? 'contained' : 'outlined'} onClick={() => selectVariant(service, variant)} sx={{ flex: 1, borderRadius: 2, px: 3, py: 1.5, textTransform: 'none', textAlign: 'left', justifyContent: 'space-between', display: 'flex', fontWeight: 500, boxShadow: selected ? 3 : 0, borderColor: '#bdbdbd', bgcolor: selected ? '#1976d2' : '#fff', color: selected ? '#fff' : '#222', '&:hover': { bgcolor: selected ? '#1565c0' : '#f5f5f5', boxShadow: 2 } }}>
+                                    <span>{variant.name}</span><span style={{ fontWeight: 700 }}>{variant.preis}€</span>
+                                  </Button>
+                                  {description && <IconButton aria-label={`Informationen zu ${variant.name}`} title="Weitere Informationen" onClick={() => setInfoDialog({ title: `${service.shortDesc} – ${variant.name}`, description, service, variant })} sx={{ alignSelf: 'center' }}><InfoOutlinedIcon /></IconButton>}
+                                </Box>
                               );
                             })}
                           </Box>
                         </AccordionDetails>
                       </Accordion>
                     ) : (
-                      <Button key={`${service.shortDesc}-${index}`} variant={selectedDienstleistung?.shortDesc === service.shortDesc ? 'contained' : 'outlined'} onClick={() => selectService(service)} sx={{ borderRadius: 2, px: 3, py: 2, textTransform: 'none', textAlign: 'left', justifyContent: 'space-between', display: 'flex', fontWeight: 600, width: '100%', minWidth: 220, boxShadow: selectedDienstleistung?.shortDesc === service.shortDesc ? 4 : 1, borderColor: '#bdbdbd', bgcolor: selectedDienstleistung?.shortDesc === service.shortDesc ? '#e3f2fd' : '#fff', color: '#222', '&:hover': { bgcolor: '#f5f5f5', boxShadow: 3 } }}>
-                        <span>{service.shortDesc}</span><span style={{ fontWeight: 700 }}>{service.price}€</span>
-                      </Button>
+                      <Box key={`${service.shortDesc}-${index}`} sx={{ display: 'flex', alignItems: 'stretch', gap: 0.5 }}>
+                        <Button variant={selectedDienstleistung?.shortDesc === service.shortDesc ? 'contained' : 'outlined'} onClick={() => selectService(service)} sx={{ flex: 1, borderRadius: 2, px: 3, py: 2, textTransform: 'none', textAlign: 'left', justifyContent: 'space-between', display: 'flex', fontWeight: 600, width: '100%', minWidth: 220, boxShadow: selectedDienstleistung?.shortDesc === service.shortDesc ? 4 : 1, borderColor: '#bdbdbd', bgcolor: selectedDienstleistung?.shortDesc === service.shortDesc ? '#e3f2fd' : '#fff', color: '#222', '&:hover': { bgcolor: '#f5f5f5', boxShadow: 3 } }}>
+                          <span>{service.shortDesc}</span><span style={{ fontWeight: 700 }}>{service.price}€</span>
+                        </Button>
+                        {checkoutInfoText(service) && <IconButton aria-label={`Informationen zu ${service.shortDesc}`} title="Weitere Informationen" onClick={() => setInfoDialog({ title: service.shortDesc, description: checkoutInfoText(service), service })} sx={{ alignSelf: 'center' }}><InfoOutlinedIcon /></IconButton>}
+                      </Box>
                     ))}
                   </Box>
                 </Box>
@@ -347,6 +395,17 @@ export default function CheckoutExperience({ slug, search }: Props) {
       </Box>
 
       <Box sx={{ width: { xs: '100%', md: '50%' }, position: { xs: 'relative', md: 'fixed' }, right: { md: 0 }, top: { md: 0 }, height: { xs: 300, md: '100vh' }, backgroundImage: checkoutData.bildURL ? `url(${checkoutData.bildURL})` : 'none', backgroundSize: 'cover', backgroundPosition: 'center', bgcolor: '#222', zIndex: 1 }} />
+
+      <Dialog open={Boolean(infoDialog)} onClose={() => setInfoDialog(null)} maxWidth="sm" fullWidth>
+        <DialogTitle>{infoDialog?.title}</DialogTitle>
+        <DialogContent dividers>
+          <Typography variant="body1" sx={{ whiteSpace: 'pre-line' }}>{infoDialog?.description}</Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setInfoDialog(null)}>Schließen</Button>
+          <Button variant="contained" onClick={buyInfoGutschein}>Gutschein kaufen</Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   );
 }
