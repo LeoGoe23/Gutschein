@@ -6,6 +6,8 @@ const gutscheineRoute  = require("./routes/gutscheine");
 const zahlungRoute     = require("./routes/zahlung");
 const stripeconnect = require("./routes/stripeconnect");
 const adminRoute = require("./routes/admin");
+const demoAdminRoute = require("./routes/demos");
+const demoCheckoutRoute = demoAdminRoute.createDemoCheckoutRouter();
 const paymentWebhook = require('./routes/paymentWebhook');
 
 const app = express();
@@ -22,6 +24,8 @@ app.use("/api/gutscheine", gutscheineRoute);
 app.use("/api/zahlung", zahlungRoute);
 app.use("/api/stripeconnect", stripeconnect);
 app.use("/api/admin", adminRoute);
+app.use("/api/admin/demos", demoAdminRoute);
+app.use("/api/demo-checkout", demoCheckoutRoute);
 
 app.get("/", (req, res) => res.send("API läuft"));
 

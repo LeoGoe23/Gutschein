@@ -110,6 +110,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
             <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap', justifyContent: 'flex-end' }}>
               <Button component={Link} href="/admin" color="inherit">Übersicht</Button>
               <Button component={Link} href="/admin/shops/new" color="inherit">Shop anlegen</Button>
+              <Button component={Link} href="/admin/demos" color="inherit">Demo erstellen</Button>
               <Button component={Link} href="/admin/gutscheine" color="inherit">Gutscheine</Button>
               <Button component={Link} href="/admin/gutschein-erstellen" color="inherit">Gutschein erstellen</Button>
               <Button component={Link} href="/admin/extra" color="inherit">Extra-Slug</Button>

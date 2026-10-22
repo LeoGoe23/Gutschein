@@ -55,6 +55,14 @@ test('allows a customer-selected amount only when the shop enables free-value vo
   }), { statusCode: 400 });
 });
 
+test('rejects demo shops from normal purchase resolution unless explicitly allowed internally', () => {
+  const demoShop = { ...shop, isDemo: true };
+  const request = { amountInCents: 2500, purchaseType: 'custom', voucherTitle: 'Freier Betrag' };
+
+  assert.throws(() => resolveCheckoutPurchase(demoShop, request), { statusCode: 403 });
+  assert.equal(resolveCheckoutPurchase(demoShop, { ...request, allowDemo: true }).amountInCents, 2500);
+});
+
 test('resolves only the enabled extra offer belonging to the requested slug', () => {
   const result = resolveCheckoutPurchase(shop, {
     amountInCents: 4500,

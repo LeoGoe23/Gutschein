@@ -121,6 +121,7 @@ require('nodemailer').createTransport = () => ({
 const { fulfillPaidVoucher, getPaymentFulfillmentStatus } = require('../lib/fulfillPaidVoucher');
 
 beforeEach(() => {
+  shopData.isDemo = false;
   shopData.email = '';
   firestore = createFirestoreDouble(shopData);
   firestore.documents.set('users/shop-user-1', shopData);
@@ -141,6 +142,17 @@ beforeEach(() => {
       extraSlug: '',
     },
   };
+});
+
+test('ignores paid Stripe events for demo shops without issuing vouchers or emails', async () => {
+  shopData.isDemo = true;
+
+  const result = await fulfillPaidVoucher(paymentIntent.id);
+
+  assert.deepEqual(result, { status: 'ignored', reason: 'demo_shop' });
+  assert.equal(sentMail.messages.length, 0);
+  assert.equal(uploadCalls.length, 0);
+  assert.equal(firestore.documents.size, 1);
 });
 
 test('fulfills once and exposes the download only after the webhook sends email', async () => {

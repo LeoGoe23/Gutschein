@@ -14,6 +14,8 @@ import {
   DialogContent,
   DialogTitle,
   IconButton,
+  Stack,
+  TextField,
   ToggleButton,
   ToggleButtonGroup,
   Typography,
@@ -26,6 +28,10 @@ import { db } from '../../firebase';
 import { CheckoutData, Dienstleistung, DienstleistungVariante, loadCheckoutDataBySlug } from '../lib/checkoutData';
 import PaymentForm from './PaymentForm';
 import SuccessExperience from './SuccessExperience';
+
+const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || (
+  process.env.NODE_ENV === 'development' ? 'http://localhost:8080' : 'https://gutschein-backend.fly.dev'
+);
 
 type SelectedDienstleistung = {
   shortDesc: string;
@@ -74,16 +80,24 @@ export default function CheckoutExperience({ slug, search }: Props) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [betrag, setBetrag] = useState<number | null>(null);
+  const [wertBetrag, setWertBetrag] = useState<number | null>(null);
   const [selectedDienstleistung, setSelectedDienstleistung] = useState<SelectedDienstleistung | null>(null);
   const [infoDialog, setInfoDialog] = useState<CheckoutInfoDialog | null>(null);
   const [gutscheinType, setGutscheinType] = useState<'wert' | 'dienstleistung'>('wert');
   const [expandedAccordion, setExpandedAccordion] = useState<string | false>(false);
   const [showPaymentForm, setShowPaymentForm] = useState(false);
   const [showSuccessPage, setShowSuccessPage] = useState(redirectSucceeded);
+  const [demoPaymentCompleted, setDemoPaymentCompleted] = useState(false);
+  const [demoEmail, setDemoEmail] = useState('');
+  const [demoPaymentSending, setDemoPaymentSending] = useState(false);
+  const [demoAccountHolder, setDemoAccountHolder] = useState('Max Muster');
+  const [demoIban, setDemoIban] = useState('DE00000000');
+  const [demoPaymentError, setDemoPaymentError] = useState('');
   const [purchasedBetrag, setPurchasedBetrag] = useState(0);
   const [paymentIntentId, setPaymentIntentId] = useState(redirectedPaymentIntentId);
   const activePaymentIntentId = paymentIntentId || redirectedPaymentIntentId;
-  const isSuccessPage = showSuccessPage || redirectSucceeded;
+  const isSuccessPage = checkoutData ? !checkoutData.isDemo && (showSuccessPage || redirectSucceeded) : false;
+  const isDemoSuccessPage = checkoutData?.isDemo === true && demoPaymentCompleted;
   const [prefillTitel, setPrefillTitel] = useState('');
   const hitTrackedRef = useRef(false);
   const prefillAppliedRef = useRef(false);
@@ -101,7 +115,7 @@ export default function CheckoutExperience({ slug, search }: Props) {
         }
 
         setCheckoutData(data);
-        if (!new URLSearchParams(search).has('success') && data.userId && !hitTrackedRef.current) {
+        if (!data.isDemo && !new URLSearchParams(search).has('success') && data.userId && !hitTrackedRef.current) {
           hitTrackedRef.current = true;
           void trackWebsiteHit(data.userId).catch((error) => console.error('Checkout-Hit konnte nicht gespeichert werden:', error));
         }
@@ -179,9 +193,10 @@ export default function CheckoutExperience({ slug, search }: Props) {
         setGutscheinType(prefilledService ? 'dienstleistung' : 'wert');
         setSelectedDienstleistung(prefilledService);
         setBetrag(prefilledAmount);
+        if (!prefilledService) setWertBetrag(prefilledAmount);
       }
       if (prefilledServiceIndex !== null) setExpandedAccordion(`panel${prefilledServiceIndex}`);
-      if (hasPrefillSelection && shouldOpenPayment) setShowPaymentForm(true);
+      if (hasPrefillSelection && shouldOpenPayment && !checkoutData.isDemo) setShowPaymentForm(true);
     });
     prefillAppliedRef.current = true;
   }, [checkoutData, search]);
@@ -208,7 +223,9 @@ export default function CheckoutExperience({ slug, search }: Props) {
   const hasDienstleistungGutschein = checkoutData.dienstleistungen.length > 0;
   const hasBoth = hasWertGutschein && hasDienstleistungGutschein;
   const isWidgetFlow = (new URLSearchParams(search).get('source') || '').startsWith('widget-');
-  const selectedLabel = selectedDienstleistung?.shortDesc || prefillTitel;
+  const activeType = !hasWertGutschein && hasDienstleistungGutschein ? 'dienstleistung' : gutscheinType;
+  const activeDienstleistung = activeType === 'dienstleistung' ? selectedDienstleistung : null;
+  const selectedLabel = activeDienstleistung?.shortDesc || (activeType === 'wert' ? 'Freier Betrag' : prefillTitel);
 
   const description = hasBoth
     ? gutscheinDescription(gutscheinType)
@@ -223,7 +240,11 @@ export default function CheckoutExperience({ slug, search }: Props) {
       window.alert('Bitte wählen Sie einen Betrag oder eine Dienstleistung aus.');
       return;
     }
-    if (selectedDienstleistung) localStorage.setItem('selectedDienstleistung', JSON.stringify(selectedDienstleistung));
+    if (checkoutData?.isDemo) {
+      setShowPaymentForm(true);
+      return;
+    }
+    if (activeDienstleistung) localStorage.setItem('selectedDienstleistung', JSON.stringify(activeDienstleistung));
     else localStorage.removeItem('selectedDienstleistung');
     setShowPaymentForm(true);
   };
@@ -245,7 +266,7 @@ export default function CheckoutExperience({ slug, search }: Props) {
   };
 
   const buyInfoGutschein = () => {
-    if (!infoDialog) return;
+    if (!infoDialog || checkoutData?.isDemo) return;
     const selected = infoDialog.variant
       ? {
           shortDesc: `${infoDialog.service.shortDesc} - ${infoDialog.variant.name}`,
@@ -273,6 +294,48 @@ export default function CheckoutExperience({ slug, search }: Props) {
     setShowSuccessPage(true);
   };
 
+  const handleDemoPaymentSkip = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!checkoutData?.isDemo) return;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(demoEmail.trim())) {
+      setDemoPaymentError('Bitte eine gültige E-Mail-Adresse für den Demo-Gutschein eingeben.');
+      return;
+    }
+    if (!demoAccountHolder.trim()) {
+      setDemoPaymentError('Bitte einen Kontoinhaber für die Demo eingeben.');
+      return;
+    }
+    if (demoIban !== 'DE00000000') {
+      setDemoPaymentError('Für diese Simulation wird ausschließlich der Demo-Testwert DE00000000 verwendet.');
+      return;
+    }
+    setDemoPaymentError('');
+    setDemoPaymentSending(true);
+    try {
+      const activeService = activeDienstleistung;
+      const amountInCents = Math.round(Number(betrag) * 100);
+      const response = await fetch(`${API_BASE}/api/demo-checkout/${encodeURIComponent(slug)}/test-voucher`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: demoEmail.trim(),
+          amountInCents,
+          purchaseType: activeService ? 'service' : 'custom',
+          voucherTitle: activeService?.shortDesc || 'Freier Betrag',
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Demo-Gutschein konnte nicht versandt werden.');
+      setDemoAccountHolder('');
+      setDemoIban('');
+      setDemoPaymentCompleted(true);
+    } catch (requestError) {
+      setDemoPaymentError(requestError instanceof Error ? requestError.message : 'Demo-Gutschein konnte nicht versandt werden.');
+    } finally {
+      setDemoPaymentSending(false);
+    }
+  };
+
   return (
     <Box sx={{ minHeight: '100vh', overflow: 'hidden', position: 'relative', display: 'flex', flexDirection: { xs: 'column', md: 'row' } }}>
       <Box component="a" href="/" aria-label="GutscheinFabrik Startseite" sx={{ position: 'absolute', top: '1rem', left: '3%', display: 'flex', alignItems: 'center', cursor: 'pointer', zIndex: 10, textDecoration: 'none', color: 'inherit' }}>
@@ -282,10 +345,20 @@ export default function CheckoutExperience({ slug, search }: Props) {
 
       <Box sx={{ width: { xs: '100%', md: '50%' }, bgcolor: '#fff', display: 'flex', justifyContent: 'center', alignItems: 'center', p: { xs: 3, sm: 4, md: 8 }, zIndex: 2 }}>
         <Box sx={{ maxWidth: 450, width: '100%', textAlign: { xs: 'center', md: 'left' }, mt: { xs: 10, md: 6 } }}>
-          {isSuccessPage ? (
+          {checkoutData?.isDemo && !demoPaymentCompleted && <Alert severity="info" sx={{ mb: 2, textAlign: 'left' }}>Demo-Shop: Es wird nichts abgebucht. Gib hier bitte keine echte IBAN ein.</Alert>}
+          {isDemoSuccessPage ? (
+            <Box role="status" sx={{ textAlign: 'left' }}>
+              <Alert severity="success" sx={{ mb: 2 }}>Demo abgeschlossen. Es wurde nichts abgebucht. Der nicht einlösbare Demo-Gutschein wurde an {demoEmail} versandt.</Alert>
+              <Typography variant="h5" sx={{ fontWeight: 700, mb: 1 }}>Demo-Gutschein versendet</Typography>
+              <Typography color="text.secondary">{selectedLabel || 'Wertgutschein'}{betrag ? ` · ${betrag} €` : ''}</Typography>
+              <Button variant="outlined" onClick={() => { setDemoPaymentCompleted(false); setShowPaymentForm(false); }} sx={{ mt: 3 }}>
+                Zurück zum Demo-Shop
+              </Button>
+            </Box>
+          ) : isSuccessPage ? (
             <SuccessExperience
               paymentIntentId={activePaymentIntentId}
-              initialVoucherTitle={selectedDienstleistung?.shortDesc || 'Freier Betrag'}
+              initialVoucherTitle={activeDienstleistung?.shortDesc || 'Freier Betrag'}
               initialAmount={purchasedBetrag}
             />
           ) : (
@@ -300,8 +373,9 @@ export default function CheckoutExperience({ slug, search }: Props) {
               <ToggleButtonGroup value={gutscheinType} exclusive onChange={(_, nextType: 'wert' | 'dienstleistung' | null) => {
                 if (!nextType) return;
                 setGutscheinType(nextType);
-                setBetrag(null);
-                setSelectedDienstleistung(null);
+                setBetrag(nextType === 'wert'
+                  ? wertBetrag
+                  : selectedDienstleistung ? Number(selectedDienstleistung.price) : null);
               }} sx={{ mb: 2, '& .MuiToggleButton-root': { borderRadius: '8px', px: 3, py: 1, textTransform: 'none', fontWeight: 600 } }}>
                 <ToggleButton value="wert">Wertgutschein</ToggleButton>
                 <ToggleButton value="dienstleistung">Dienstleistung</ToggleButton>
@@ -315,9 +389,10 @@ export default function CheckoutExperience({ slug, search }: Props) {
                 <Box>
                   <Typography sx={{ fontWeight: 700, mb: 2 }}>Welchen Betrag möchten Sie schenken?</Typography>
                   <Box sx={{ display: 'flex', justifyContent: { xs: 'center', md: 'flex-start' }, alignItems: 'center' }}>
-                    <Box component="input" type="number" placeholder="Betrag eingeben" value={betrag || ''} onChange={(event: React.ChangeEvent<HTMLInputElement>) => {
-                      setBetrag(Number(event.target.value));
-                      setSelectedDienstleistung(null);
+                    <Box component="input" type="number" placeholder="Betrag eingeben" value={wertBetrag ?? ''} onChange={(event: React.ChangeEvent<HTMLInputElement>) => {
+                      const amount = event.target.value === '' ? null : Number(event.target.value);
+                      setWertBetrag(amount);
+                      setBetrag(amount);
                     }} sx={{ p: 2, borderRadius: 1, border: '1px solid #ccc', width: 250, fontSize: '1.1rem', mr: 1 }} />
                     <Typography sx={{ fontSize: '1.2rem', fontWeight: 600 }}>€</Typography>
                   </Box>
@@ -365,13 +440,13 @@ export default function CheckoutExperience({ slug, search }: Props) {
               {!hasWertGutschein && !hasDienstleistungGutschein && <Typography variant="body2" color="text.secondary">Es sind aktuell keine Gutscheine verfügbar.</Typography>}
               <Box sx={{ mt: 3, display: 'flex', justifyContent: 'flex-start' }}>
                 <Button variant="contained" size="large" onClick={continueToPayment} disabled={(gutscheinType === 'wert' && (!betrag || betrag <= 0)) || (gutscheinType === 'dienstleistung' && !selectedDienstleistung)} sx={{ borderRadius: 2, px: 4, py: 1.5, fontWeight: 600, boxShadow: 2, textTransform: 'none', bgcolor: '#1976d2', '&:hover': { bgcolor: '#1565c0' } }}>
-                  Jetzt zahlen
+                  {checkoutData.isDemo ? 'Demo-Zahlung fortsetzen' : 'Jetzt zahlen'}
                 </Button>
               </Box>
             </Box>
           )}
 
-              {showPaymentForm && (
+              {showPaymentForm && !checkoutData.isDemo && (
                 <>
                   <Box sx={{ mb: 2, p: 2, border: '1px solid #e0e0e0', borderRadius: 2, bgcolor: '#f8f9fb' }}>
                     <Typography variant="body2" sx={{ color: 'grey.700', mb: 0.5 }}>Ausgewählter Gutschein</Typography>
@@ -384,10 +459,52 @@ export default function CheckoutExperience({ slug, search }: Props) {
                     stripeAccountId={checkoutData.StripeAccountId}
                     provision={checkoutData.Provision || 0.08}
                     slug={checkoutData.slug}
-                    purchaseType={selectedDienstleistung ? 'service' : 'custom'}
-                    voucherTitle={selectedDienstleistung?.shortDesc || 'Freier Betrag'}
+                    purchaseType={activeDienstleistung ? 'service' : 'custom'}
+                    voucherTitle={activeDienstleistung?.shortDesc || 'Freier Betrag'}
                   />
                 </>
+              )}
+
+              {showPaymentForm && checkoutData.isDemo && (
+                <Box component="form" onSubmit={handleDemoPaymentSkip} sx={{ mt: 2, textAlign: 'left' }}>
+                  <Box sx={{ mb: 2, p: 2, border: '1px solid #e0e0e0', borderRadius: 2, bgcolor: '#f8f9fb' }}>
+                    <Typography variant="body2" sx={{ color: 'grey.700', mb: 0.5 }}>Ausgewählter Demo-Gutschein</Typography>
+                    <Typography variant="h6" sx={{ fontWeight: 700, color: 'grey.900' }}>{selectedLabel || 'Wertgutschein'}</Typography>
+                    <Typography sx={{ fontWeight: 600, color: '#1976d2' }}>{betrag ? `${betrag}€` : '-'}</Typography>
+                  </Box>
+                  <Stack spacing={2}>
+                    <TextField
+                      label="E-Mail für den Demo-Gutschein"
+                      type="email"
+                      autoComplete="email"
+                      required
+                      fullWidth
+                      value={demoEmail}
+                      onChange={(event) => setDemoEmail(event.target.value)}
+                    />
+                    <TextField
+                      label="Kontoinhaber"
+                      autoComplete="off"
+                      required
+                      fullWidth
+                      value={demoAccountHolder}
+                      onChange={(event) => setDemoAccountHolder(event.target.value)}
+                    />
+                    <TextField
+                      label="IBAN (nur Demo)"
+                      autoComplete="off"
+                      required
+                      fullWidth
+                      value={demoIban}
+                      slotProps={{ htmlInput: { readOnly: true } }}
+                      helperText="Demo-Testwert; wird weder übertragen noch gespeichert."
+                    />
+                    {demoPaymentError && <Alert severity="error">{demoPaymentError}</Alert>}
+                    <Button type="submit" variant="contained" size="large" disabled={demoPaymentSending}>
+                      {demoPaymentSending ? 'Demo-Gutschein wird gesendet …' : 'Demo-Zahlung überspringen und Gutschein senden'}
+                    </Button>
+                  </Stack>
+                </Box>
               )}
             </>
           )}
@@ -403,7 +520,7 @@ export default function CheckoutExperience({ slug, search }: Props) {
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setInfoDialog(null)}>Schließen</Button>
-          <Button variant="contained" onClick={buyInfoGutschein}>Gutschein kaufen</Button>
+          {!checkoutData?.isDemo && <Button variant="contained" onClick={buyInfoGutschein}>Gutschein kaufen</Button>}
         </DialogActions>
       </Dialog>
     </Box>

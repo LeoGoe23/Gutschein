@@ -16,12 +16,13 @@ export async function generateMetadata({ params, searchParams }: CheckoutRoutePr
     `Gutscheine für ${shop.companyName} online kaufen und nach erfolgreicher Zahlung als PDF per E-Mail erhalten.`,
     `/checkout/${encodeURIComponent(slug)}`,
     search,
+    shop.isDemo,
   );
 }
 
 export default async function CheckoutRoute({ params, searchParams }: CheckoutRouteProps) {
   const [{ slug }, query] = await Promise.all([params, searchParams]);
-  await loadPublicShopMetadata(slug, 'shop');
+  const shop = await loadPublicShopMetadata(slug, 'shop');
   const serializedSearch = new URLSearchParams();
 
   for (const [key, value] of Object.entries(query)) {
@@ -31,7 +32,7 @@ export default async function CheckoutRoute({ params, searchParams }: CheckoutRo
 
   return (
     <>
-      <Script src="https://js.stripe.com/v3/" strategy="afterInteractive" />
+      {!shop.isDemo && <Script src="https://js.stripe.com/v3/" strategy="afterInteractive" />}
       <CheckoutExperience slug={slug} search={serializedSearch.toString()} />
     </>
   );

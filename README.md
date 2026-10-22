@@ -1,45 +1,44 @@
 # Gutschein
 
-## OSM Self-Hosted Setup (No Overpass 429)
+## Gutscheinregister in Firestore
 
-See [gutschein-backend/osm/SELF_HOSTED_SETUP.md](gutschein-backend/osm/SELF_HOSTED_SETUP.md) to run PostGIS locally and query municipality leads without public Overpass rate limits.
+Das aktive `backend` speichert neue Gutscheine aus `POST /api/gutscheine` und
+`POST /api/gutscheine/send-gutschein` serverseitig in `gutscheinRegister`.
+`gutscheinZahlungen` reserviert optional uebergebene Stripe-Session- und
+PaymentIntent-IDs. Dokument-IDs sind SHA-256-Hashes des Codes bzw. von
+`typ:zahlungsId`. Eine Transaktion verhindert doppelte Codes und Zahlungs-IDs;
+Duplikate liefern HTTP 409 ohne erneuten Versand.
 
-## Google Places Lead Setup
+Shopverkaeufe, Statistiken, Einloesung und PDF-Uploads bleiben unveraendert.
+Die Registrierung erfolgt wie bisher vor dem Mailversand und bleibt bei
+Mailfehlern bestehen. `send-simple-gutschein` versendet weiterhin ohne Register.
+Zahlungs-IDs werden nicht bei Stripe verifiziert; die vom normalen Checkout
+erzeugte `payment_...`-ID ist weiterhin keine echte Stripe-PaymentIntent-ID.
 
-Google Places names-only lead lookup is wired into the admin marketing flow.
+Alte MongoDB-Eintraege werden auf Wunsch nicht automatisch uebernommen oder
+geloescht. Der neue Duplikatschutz erfasst daher nur Firestore-Registereintraege.
+MongoDB sowie die Unternehmensroute und zugehoerige Mongoose-Modelle wurden entfernt,
+der Server benoetigt `MONGODB_URI` nicht mehr zum Start.
+Das frühere separate Verzeichnis `gutschein-backend` wurde entfernt. Der Fly-App-Name bleibt `gutschein-backend`; das Deployment ist über `backend/fly.toml` konfiguriert.
 
-### Backend env
+Vor dem Einsatz Firebase Admin fuer dasselbe Projekt wie das Frontend konfigurieren:
+`GOOGLE_APPLICATION_CREDENTIALS` (Pfad zur Service-Account-Datei), alternativ
+`FIREBASE_SERVICE_ACCOUNT_JSON`, `FIREBASE_SERVICE_ACCOUNT_BASE64` oder
+`FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL` und `FIREBASE_PRIVATE_KEY`.
+Automatische Application Default Credentials werden ebenfalls unterstuetzt.
+Zugangsdaten nicht ins Repository einchecken.
 
-Set these values in [gutschein-backend/.env](gutschein-backend/.env):
+Die Admin-Funktion `/admin/demos` benötigt `OPENROUTER_API_KEY` als Fly-Secret für die Websiteanalyse und Bildauswahl. Sie durchsucht `robots.txt`, Sitemap-Dateien und passende interne Links derselben Domain und prüft bis zu zwölf HTML-Preis-/Leistungsseiten sowie bis zu vier Preislisten-PDFs (auch CMS-Downloads ohne `.pdf`-Endung). Schema.org-/JSON-LD- und Microdata-Preise werden direkt extrahiert und mit KI-Funden zusammengeführt. Erkannte Angebote müssen im Admin geprüft und bestätigt werden; fehlende Angebote können manuell ergänzt werden, bevor sie als Dienstleistungsgutscheine gespeichert werden. Standardmodell ist `anthropic/claude-haiku-5.5`; `OPENROUTER_MODEL` kann es überschreiben. Ohne den Schlüssel bleiben alle bestehenden Shop- und Checkout-Abläufe unverändert; die Analyse antwortet mit einem Konfigurationshinweis.
 
-```env
-GOOGLE_PLACES_API_KEY=your_key_here
-GOOGLE_PLACES_DAILY_BUDGET_USD=10
-GOOGLE_PLACES_USD_PER_1000=32
-```
+Die Collections `gutscheinRegister` und `gutscheinZahlungen` muessen in den
+bestehenden Firestore-Regeln gegen Client-Schreibzugriffe und unberechtigte
+Lesezugriffe geschuetzt sein, auch gegen globale Freigaberegeln. Das Admin SDK
+verwendet IAM und umgeht diese Regeln. Firestore-Regeln werden hier derzeit
+nicht verwaltet; es wurden keine Regeln deployt.
 
-- `GOOGLE_PLACES_API_KEY` is required.
-- `GOOGLE_PLACES_DAILY_BUDGET_USD` defaults to `10`.
-- `GOOGLE_PLACES_USD_PER_1000` is the estimated request price used for the daily cap.
-
-### Frontend env
-
-Set these values in [frontend/.env](frontend/.env):
-
-```env
-REACT_APP_LEAD_SOURCE=google
-# optional when using a dedicated backend URL
-# REACT_APP_API_URL=http://localhost:8080
-```
-
-### Behavior
-
-- Lead lookup stays city-based via `municipality` + `bundesland`.
-- Google is used as the primary source when `REACT_APP_LEAD_SOURCE=google`.
-- The backend blocks further Google requests with HTTP `429` when the daily budget is exhausted.
-- Results are names-first and avoid expensive detail lookups.
-
-
+Tests: `cd backend && npm test`. Register- und HTTP-Tests verwenden simulierte
+Firestore- und Maildienste, ohne echte Daten zu schreiben oder E-Mails zu senden.
+Ein echter Firebase-/Stripe-Testkauf wurde damit nicht durchgefuehrt.
 
 ## Getting started
 

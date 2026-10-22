@@ -213,6 +213,8 @@ async function fulfillPaidVoucher(paymentIntentId, eventAccountId = '', expected
   const shopDocument = shopSnapshot.docs[0];
   if (!shopDocument) throw fulfillmentError('Shop nicht gefunden.', 404);
   const shopData = shopDocument.data();
+  if (shopData.isDemo === true) return { status: 'ignored', reason: 'demo_shop' };
+
   const purchase = resolveCheckoutPurchase(shopData, {
     amountInCents: eventIntent.amount,
     purchaseType: metadata.purchaseType,

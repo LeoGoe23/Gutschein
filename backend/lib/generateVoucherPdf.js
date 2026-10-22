@@ -19,7 +19,7 @@ function safeColor(value, fallback = '#111827') {
   return typeof value === 'string' && /^#[0-9a-f]{3,8}$/i.test(value) ? value : fallback;
 }
 
-async function generateVoucherPdf({ shopData, purchase, voucherCode, issuedAt = new Date() }) {
+async function generateVoucherPdf({ shopData, purchase, voucherCode, issuedAt = new Date(), isDemo = false }) {
   const checkout = shopData.Checkout || {};
   const companyData = shopData.Unternehmensdaten || {};
   const companyName = String(checkout.Unternehmensname || companyData.Unternehmensname || 'Gutscheinery');
@@ -82,6 +82,14 @@ async function generateVoucherPdf({ shopData, purchase, voucherCode, issuedAt = 
       doc.fillColor('#111827').font('Courier-Bold').fontSize(18)
         .text(voucherCode, 20, 700, { width: PAGE_WIDTH - 40, align: 'center' });
     }
+  }
+
+  if (isDemo) {
+    doc.save();
+    doc.fillOpacity(0.18).rect(0, 375, PAGE_WIDTH, 82).fill('#b91c1c');
+    doc.fillOpacity(1).fillColor('#991b1b').font('Helvetica-Bold').fontSize(25)
+      .text('DEMO - NICHT EINLÖSBAR', 20, 400, { width: PAGE_WIDTH - 40, align: 'center' });
+    doc.restore();
   }
 
   doc.end();

@@ -49,6 +49,7 @@ const loadCachedPublicShopMetadata = unstable_cache(async (slug: string, kind: '
   } : null;
   return {
     companyName,
+    isDemo: shop.isDemo === true,
     offerTitle: String(offer?.pageTitle || offer?.voucherTitle || companyName),
     extraData,
   };
@@ -60,13 +61,13 @@ export const loadPublicShopMetadata = cache(async (slug: string, kind: 'shop' | 
   return shop;
 });
 
-export function publicCheckoutMetadata(title: string, description: string, canonical: string, search: SearchParams): Metadata {
+export function publicCheckoutMetadata(title: string, description: string, canonical: string, search: SearchParams, isDemo = false): Metadata {
   const paymentResult = ['success', 'payment_intent', 'payment_intent_client_secret', 'redirect_status'].some((key) => search[key] !== undefined);
   return {
     title,
     description,
     alternates: { canonical },
-    ...(paymentResult && { robots: { index: false, follow: true } }),
+    ...((paymentResult || isDemo) && { robots: { index: false, follow: true } }),
     openGraph: {
       type: 'website',
       locale: 'de_DE',

@@ -16,6 +16,25 @@ export function HomeHeroCopy() {
   );
 }
 
+export function HomeGeneratorCopy() {
+  return (
+    <div className={styles.generatorCopy}>
+      <p className={styles.eyebrow}>DIREKT AUSPROBIEREN</p>
+      <h2 className={styles.generatorTitle}>Direkt sehen, wie es funktioniert</h2>
+      <p className={styles.heroDescription}>Website eingeben und in wenigen Sekunden einen persönlichen Gutscheinshop mit Angeboten, Preisen und passendem Bild erhalten.</p>
+      <ul className={styles.heroBenefits}>
+        {[
+          'Angebote und Preise automatisch erkennen',
+          'Eigener Gutscheinshop mit passendem Bild',
+          'Vorschau-Link sofort zum Teilen',
+        ].map((benefit) => (
+          <li key={benefit}><CheckCircleIcon /><span>{benefit}</span></li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export function HomeBenefits() {
   return (
     <section id="vorteile" className={`${styles.section} ${styles.benefits}`}>

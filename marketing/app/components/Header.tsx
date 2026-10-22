@@ -20,10 +20,10 @@ export default function Header() {
 
   return (
     <>
-      <Box component="header" sx={{ position: 'relative', zIndex: 3, display: 'flex', alignItems: 'center', justifyContent: 'space-between', bgcolor: '#f4f4f4', px: { xs: 2, md: '3%' }, py: 1.5 }}>
+      <Box component="header" sx={{ position: 'relative', zIndex: 3, display: 'flex', alignItems: 'center', justifyContent: 'space-between', bgcolor: '#f4f4f4', px: { xs: 2, md: '3%' }, py: { xs: 1.5, md: 2 }, minHeight: { xs: 76, md: 88 }, borderBottom: '1px solid #d9dee8', boxSizing: 'border-box' }}>
         <Box component={Link} href="/" sx={{ display: 'flex', alignItems: 'center', textDecoration: 'none', color: 'inherit' }}>
-          <Image src="/logo.png" alt="" width={52} height={52} />
-          <Typography sx={{ ml: 1.5, fontSize: '1.15rem', fontWeight: 800 }}>
+          <Image src="/logo.png" alt="" width={60} height={60} />
+          <Typography sx={{ ml: 1.5, fontSize: '1.22rem', fontWeight: 800 }}>
             GutscheinFabrik
           </Typography>
         </Box>

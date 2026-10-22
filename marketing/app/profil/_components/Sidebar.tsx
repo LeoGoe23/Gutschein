@@ -40,6 +40,7 @@ export default function Sidebar() {
 
       const snap = await getDocs(collection(db, 'users'));
       const users = snap.docs
+        .filter((docSnap) => docSnap.data().isDemo !== true)
         .map((docSnap) => {
           const data = docSnap.data() as any;
           return {

@@ -29,6 +29,7 @@ export interface CheckoutData {
   telefon: string;
   userId: string;
   Provision: number;
+  isDemo: boolean;
   designConfig?: {
     betrag: { x: number; y: number; size: number; width?: number; color?: string };
     code: { x: number; y: number; size: number; width?: number; color?: string };
@@ -59,6 +60,7 @@ export async function loadCheckoutDataBySlug(slug: string): Promise<CheckoutData
       telefon: business.Telefon || '',
       userId: userDocument.id,
       Provision: Number(userData.Provision) || 0,
+      isDemo: userData.isDemo === true,
       designConfig: checkout.DesignConfig || undefined,
     };
   } catch (error) {

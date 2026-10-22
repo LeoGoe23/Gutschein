@@ -8,6 +8,10 @@ function toCents(value) {
 }
 
 function resolveCheckoutPurchase(shopData, request) {
+  if (shopData?.isDemo === true && request.allowDemo !== true) {
+    throw purchaseError('Demo-Shops akzeptieren keine echten Zahlungen.', 403);
+  }
+
   const checkout = shopData?.Checkout || {};
   const amountInCents = Number(request.amountInCents);
   if (!Number.isSafeInteger(amountInCents) || amountInCents <= 0) {

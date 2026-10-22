@@ -11,10 +11,12 @@ import {
   Switch, Tooltip, Typography,
 } from '@mui/material';
 import MenuIcon from '@mui/icons-material/Menu';
+import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
 import { signOut } from 'firebase/auth';
 import useAuth from './profil/_lib/useAuth';
 import { auth } from './firebaseAuth';
 import { useContactRequest } from './components/ContactRequestProvider';
+import DemoShopGenerator from './components/DemoShopGenerator';
 
 const LoginModal = dynamic(() => import('./profil/_components/LoginModal'), { ssr: false });
 
@@ -31,9 +33,9 @@ export function HomeActionButton({ action, source = 'Startseite', className, chi
   }}>{children}</button>;
 }
 
-type Props = { heroCopy: ReactNode; benefits: ReactNode; appSection: ReactNode; widgetHeading: ReactNode; faq: ReactNode; footer: ReactNode };
+type Props = { heroCopy: ReactNode; generatorCopy: ReactNode; benefits: ReactNode; appSection: ReactNode; widgetHeading: ReactNode; faq: ReactNode; footer: ReactNode };
 
-export default function HomeExperience({ heroCopy, benefits, appSection, widgetHeading, faq, footer }: Props) {
+export default function HomeExperience({ heroCopy, generatorCopy, benefits, appSection, widgetHeading, faq, footer }: Props) {
   const router = useRouter();
   const user = useAuth();
   const { openContactRequest } = useContactRequest();
@@ -134,6 +136,7 @@ export default function HomeExperience({ heroCopy, benefits, appSection, widgetH
               <Typography sx={{ ml: 1.5, fontSize: '1.15rem', fontWeight: 800 }}>GutscheinFabrik</Typography>
             </Box>
             <Stack direction="row" spacing={3} sx={{ display: { xs: 'none', md: 'flex' }, alignItems: 'center' }}>
+              <Button onClick={() => scrollTo('gutschein-generator')} color="inherit">GutscheinLink</Button>
               <Button onClick={() => scrollTo('vorteile')} color="inherit">Vorteile</Button>
               <Button href="/blog" color="inherit">Blog</Button>
               <Button onClick={() => openContactRequest('Startseiten-Navigation')} color="inherit">Kontakt</Button>
@@ -161,6 +164,7 @@ export default function HomeExperience({ heroCopy, benefits, appSection, widgetH
 
           <Drawer anchor="left" open={drawerOpen} onClose={() => setDrawerOpen(false)}>
             <List sx={{ width: 280, pt: 2 }}>
+              <ListItemButton onClick={() => scrollTo('gutschein-generator')}><ListItemText primary="GutscheinLink erstellen" /></ListItemButton>
               <ListItemButton onClick={() => scrollTo('vorteile')}><ListItemText primary="Vorteile" /></ListItemButton>
               <ListItemButton component="a" href="/blog" onClick={() => setDrawerOpen(false)}><ListItemText primary="Blog" /></ListItemButton>
               <ListItemButton onClick={() => { setDrawerOpen(false); openContactRequest('Mobile Startseiten-Navigation'); }}><ListItemText primary="Kontakt" /></ListItemButton>
@@ -178,7 +182,7 @@ export default function HomeExperience({ heroCopy, benefits, appSection, widgetH
               <Stack spacing={{ xs: 2, md: 4 }}>
                 {heroCopy}
                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ justifyContent: { xs: 'center', md: 'flex-start' } }}>
-                  <Button variant="contained" size="large" onClick={() => scrollTo('widget-demo')} sx={{ bgcolor: '#4f46e5', px: 3, py: 1.4, borderRadius: 2, fontSize: '1rem', textTransform: 'none', boxShadow: '0 6px 14px rgba(0,0,0,0.15)', '&:hover': { bgcolor: '#4338ca', transform: 'translateY(-2px)' } }}>Demo starten</Button>
+                  <Button variant="contained" size="large" startIcon={<AutoAwesomeIcon />} onClick={() => scrollTo('gutschein-generator')} sx={{ bgcolor: '#4f46e5', px: 3, py: 1.4, borderRadius: 2, fontSize: '1rem', textTransform: 'none', boxShadow: '0 6px 14px rgba(0,0,0,0.15)', '&:hover': { bgcolor: '#4338ca', transform: 'translateY(-2px)' } }}>Direkt selbst ausprobieren</Button>
                   <Button variant="outlined" size="large" onClick={() => openContactRequest('Hero-Sektion')} sx={{ px: 3, py: 1.4, borderRadius: 2, fontSize: '1rem', textTransform: 'none', borderColor: '#4f46e5', color: '#4f46e5' }}>Kontakt aufnehmen</Button>
                 </Stack>
               </Stack>
@@ -186,6 +190,15 @@ export default function HomeExperience({ heroCopy, benefits, appSection, widgetH
             <Box component="picture" sx={{ display: { xs: 'none', md: 'block' }, position: { md: 'absolute' }, top: { md: 0 }, right: { md: 0 }, width: '55%', height: '100%', pointerEvents: 'none' }}>
               <source media="(min-width: 900px)" srcSet="/home.svg" />
               <Box component="img" src="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=" alt="Digitale Gutscheine online verkaufen und verwalten" sx={{ width: '100%', height: '100%', objectFit: 'contain', objectPosition: 'top right' }} />
+            </Box>
+          </Box>
+        </Box>
+
+        <Box id="gutschein-generator" component="section" sx={{ bgcolor: '#e8f5f0', py: { xs: 7, md: 10 }, px: { xs: 2.5, md: 6 }, scrollMarginTop: 24 }}>
+          <Box sx={{ maxWidth: 1300, mx: 'auto', display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, alignItems: 'center', gap: { xs: 4, md: 8 } }}>
+            <Box>{generatorCopy}</Box>
+            <Box component="section" aria-labelledby="demo-generator-heading" sx={{ width: '100%', maxWidth: 560, justifySelf: { md: 'end' }, p: { xs: 2.5, sm: 3.5, md: 4 }, bgcolor: '#fff', border: '1px solid #d9dee8', borderRadius: 2, boxShadow: '0 24px 64px rgba(24, 32, 56, .12)' }}>
+              <DemoShopGenerator />
             </Box>
           </Box>
         </Box>

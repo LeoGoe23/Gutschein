@@ -36,6 +36,7 @@ router.post('/complete-payment', async (req, res) => {
       .get();
     const shop = shops.docs[0]?.data();
     if (!shop) return res.status(404).json({ error: 'Shop nicht gefunden.' });
+    if (shop.isDemo === true) return res.status(403).json({ error: 'Demo-Shops akzeptieren keine echten Zahlungen.' });
 
     const stripeAccountId = typeof shop.Checkout?.StripeAccountId === 'string'
       ? shop.Checkout.StripeAccountId.trim()
@@ -160,6 +161,15 @@ router.post('/create-stripe-session', async (req, res) => {
     return res.status(400).json({ error: "amount, customerEmail, stripeAccountId und slug sind erforderlich" });
   }
   try {
+    const shops = await getFirebaseAdmin().firestore()
+      .collection('users')
+      .where('slug', '==', slug)
+      .limit(1)
+      .get();
+    if (shops.docs[0]?.data()?.isDemo === true) {
+      return res.status(403).json({ error: 'Demo-Shops akzeptieren keine echten Zahlungen.' });
+    }
+
     const provisionRate = provision || 0.015;
     const provisionAmount = Math.round(amount * provisionRate);
 

@@ -233,7 +233,7 @@ export default function AdminGutscheinVerwaltungPage() {
       try {
         const snapshot = await getDocs(collection(db, 'users'));
         if (!active) return;
-        const list = snapshot.docs.map((shopDoc) => {
+        const list = snapshot.docs.filter((shopDoc) => shopDoc.data().isDemo !== true).map((shopDoc) => {
           const data = shopDoc.data();
           return {
             id: shopDoc.id,

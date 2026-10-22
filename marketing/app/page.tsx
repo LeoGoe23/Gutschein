@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import HomeExperience from './HomeExperience';
-import { HomeAppSection, HomeBenefits, HomeFaq, HomeFooter, HomeHeroCopy, HomeWidgetHeading } from './HomeContent';
+import { HomeAppSection, HomeBenefits, HomeFaq, HomeFooter, HomeGeneratorCopy, HomeHeroCopy, HomeWidgetHeading } from './HomeContent';
 
 export const metadata: Metadata = {
   alternates: { canonical: '/' },
@@ -49,7 +49,7 @@ export default function HomePage() {
           ]),
         }}
       />
-      <HomeExperience heroCopy={<HomeHeroCopy />} benefits={<HomeBenefits />} appSection={<HomeAppSection />} widgetHeading={<HomeWidgetHeading />} faq={<HomeFaq />} footer={<HomeFooter />} />
+      <HomeExperience heroCopy={<HomeHeroCopy />} generatorCopy={<HomeGeneratorCopy />} benefits={<HomeBenefits />} appSection={<HomeAppSection />} widgetHeading={<HomeWidgetHeading />} faq={<HomeFaq />} footer={<HomeFooter />} />
     </>
   );
 }

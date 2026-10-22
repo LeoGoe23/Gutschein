@@ -183,7 +183,7 @@ export default function AdminPage() {
         setMonatStats(statsResult.value.docs.map((snapshot) => ({ id: snapshot.id, ...snapshot.data() })));
       } else failures.push('Monatsstatistik');
       if (shopsResult.status === 'fulfilled') {
-        setShops(shopsResult.value.docs.map((snapshot) => {
+        setShops(shopsResult.value.docs.filter((snapshot) => snapshot.data().isDemo !== true).map((snapshot) => {
           const data = snapshot.data();
           const checkout = data.Checkout || {};
           const business = data.Unternehmensdaten || {};
