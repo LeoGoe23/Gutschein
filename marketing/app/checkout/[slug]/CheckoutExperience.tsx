@@ -51,6 +51,66 @@ type Props = {
   search: string;
 };
 
+const euroFormatter = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' });
+
+function parseEuroAmount(value: string | undefined) {
+  if (!value) return null;
+  const normalized = value.trim().replace(/[^\d,.-]/g, '');
+  const decimalValue = normalized.includes(',')
+    ? normalized.replace(/\./g, '').replace(',', '.')
+    : normalized;
+  const amount = Number(decimalValue);
+  return Number.isFinite(amount) ? amount : null;
+}
+
+function formatEuroPrice(value: string | undefined) {
+  const amount = parseEuroAmount(value);
+  return amount === null ? (value ? `${value} €` : '') : euroFormatter.format(amount);
+}
+
+function startingPrice(variants: DienstleistungVariante[]) {
+  const prices = variants
+    .map((variant) => parseEuroAmount(variant.preis))
+    .filter((price): price is number => price !== null && price > 0);
+  return prices.length ? `Ab ${euroFormatter.format(Math.min(...prices))}` : '';
+}
+
+function serviceOptionRowStyles(selected: boolean) {
+  return {
+    minHeight: 68,
+    display: 'flex',
+    alignItems: 'stretch',
+    borderRadius: 1.5,
+    overflow: 'hidden',
+    border: `2px solid ${selected ? '#1976d2' : '#c7cdd2'}`,
+    bgcolor: selected ? '#e3f2fd' : '#fff',
+    boxShadow: selected ? 2 : 1,
+    transition: 'border-color .15s ease, box-shadow .15s ease, background-color .15s ease',
+    '&:hover': { borderColor: selected ? '#1976d2' : '#9aa8b3', boxShadow: 2 },
+  };
+}
+
+function serviceOptionButtonStyles() {
+  return {
+    flex: 1,
+    minHeight: 64,
+    minWidth: 0,
+    borderRadius: 0,
+    px: 2.25,
+    py: 1.5,
+    textTransform: 'none' as const,
+    textAlign: 'left' as const,
+    justifyContent: 'space-between' as const,
+    display: 'flex',
+    gap: 2,
+    fontWeight: 600,
+    color: '#222',
+    bgcolor: 'transparent',
+    boxShadow: 'none',
+    '&:hover': { bgcolor: 'transparent', boxShadow: 'none' },
+  };
+}
+
 function checkoutInfoText(service: Dienstleistung, variant?: DienstleistungVariante) {
   const serviceDescription = service.longDesc.trim() === service.shortDesc.trim() ? '' : service.longDesc.trim();
   return [serviceDescription, variant?.beschreibung?.trim()].filter(Boolean).join('\n\n');
@@ -221,6 +281,9 @@ export default function CheckoutExperience({ slug, search }: Props) {
 
   const hasWertGutschein = checkoutData.customValue;
   const hasDienstleistungGutschein = checkoutData.dienstleistungen.length > 0;
+  const orderedDienstleistungen = checkoutData.dienstleistungen
+    .map((service, index) => ({ service, index }))
+    .sort((left, right) => Number(Boolean(right.service.varianten?.length)) - Number(Boolean(left.service.varianten?.length)) || left.index - right.index);
   const hasBoth = hasWertGutschein && hasDienstleistungGutschein;
   const isWidgetFlow = (new URLSearchParams(search).get('source') || '').startsWith('widget-');
   const activeType = !hasWertGutschein && hasDienstleistungGutschein ? 'dienstleistung' : gutscheinType;
@@ -369,14 +432,14 @@ export default function CheckoutExperience({ slug, search }: Props) {
               {!isWidgetFlow && <Typography sx={{ color: 'grey.700', mb: 4, lineHeight: 1.6 }}>{description}</Typography>}
 
               {!isWidgetFlow && hasBoth && (
-            <Box sx={{ mb: 4, display: 'flex', justifyContent: 'center' }}>
+            <Box sx={{ mb: 4, display: 'flex', justifyContent: { xs: 'center', md: 'flex-start' } }}>
               <ToggleButtonGroup value={gutscheinType} exclusive onChange={(_, nextType: 'wert' | 'dienstleistung' | null) => {
                 if (!nextType) return;
                 setGutscheinType(nextType);
                 setBetrag(nextType === 'wert'
                   ? wertBetrag
                   : selectedDienstleistung ? Number(selectedDienstleistung.price) : null);
-              }} sx={{ mb: 2, '& .MuiToggleButton-root': { borderRadius: '8px', px: 3, py: 1, textTransform: 'none', fontWeight: 600 } }}>
+              }} sx={{ mb: 2, p: 0.5, gap: 0.5, bgcolor: '#f1f4f7', border: '1px solid #dce2e8', borderRadius: 1.5, '& .MuiToggleButtonGroup-grouped': { m: 0, border: '1px solid transparent !important', borderRadius: '8px !important' }, '& .MuiToggleButton-root': { minWidth: { xs: 142, sm: 164 }, minHeight: 48, px: 2, py: 1, textTransform: 'none', fontWeight: 650, fontSize: '1rem', color: '#59636e', '&.Mui-selected': { bgcolor: '#fff', color: '#145da0', boxShadow: '0 1px 4px rgba(27, 54, 77, 0.16)' }, '&.Mui-selected:hover': { bgcolor: '#fff' } } }}>
                 <ToggleButton value="wert">Wertgutschein</ToggleButton>
                 <ToggleButton value="dienstleistung">Dienstleistung</ToggleButton>
               </ToggleButtonGroup>
@@ -403,22 +466,25 @@ export default function CheckoutExperience({ slug, search }: Props) {
                 <Box>
                   <Typography sx={{ fontWeight: 700, mb: 2 }}>Welche Dienstleistung möchten Sie verschenken?</Typography>
                   <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                    {checkoutData.dienstleistungen.map((service, index) => service.varianten?.length ? (
-                      <Accordion key={`${service.shortDesc}-${index}`} expanded={expandedAccordion === `panel${index}`} onChange={(_, expanded) => setExpandedAccordion(expanded ? `panel${index}` : false)} sx={{ borderRadius: '8px !important', boxShadow: 1, '&:before': { display: 'none' }, mb: 0 }}>
-                        <AccordionSummary expandIcon={<ExpandMoreIcon />} sx={{ '& .MuiAccordionSummary-content': { my: 1.5 } }}>
-                          <Typography sx={{ fontWeight: 600 }}>{service.shortDesc}</Typography>
+                    {orderedDienstleistungen.map(({ service, index }) => service.varianten?.length ? (
+                      <Accordion key={`${service.shortDesc}-${index}`} expanded={expandedAccordion === `panel${index}`} onChange={(_, expanded) => setExpandedAccordion(expanded ? `panel${index}` : false)} sx={{ borderRadius: '8px !important', boxShadow: 1, border: '1px solid #bdbdbd', '&:before': { display: 'none' }, mb: 0 }}>
+                        <AccordionSummary expandIcon={<ExpandMoreIcon />} sx={{ minHeight: 68, px: 2.25, '&.Mui-expanded': { minHeight: 68 }, '& .MuiAccordionSummary-content, & .MuiAccordionSummary-content.Mui-expanded': { my: 1.5, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, minWidth: 0 } }}>
+                          <Typography sx={{ fontWeight: 600, minWidth: 0, overflowWrap: 'anywhere' }}>{service.shortDesc}</Typography>
+                          <Typography component="span" sx={{ fontWeight: 750, color: '#1976d2', whiteSpace: 'nowrap', flexShrink: 0 }}>
+                            {startingPrice(service.varianten || [])}
+                          </Typography>
                         </AccordionSummary>
                         <AccordionDetails sx={{ pt: 0, pb: 2 }}>
-                          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+                          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
                             {service.varianten?.map((variant, variantIndex) => {
                               const selected = selectedDienstleistung?.shortDesc === `${service.shortDesc} - ${variant.name}`;
                               const description = checkoutInfoText(service, variant);
                               return (
-                                <Box key={`${variant.name}-${variantIndex}`} sx={{ display: 'flex', alignItems: 'stretch', gap: 0.5 }}>
-                                  <Button variant={selected ? 'contained' : 'outlined'} onClick={() => selectVariant(service, variant)} sx={{ flex: 1, borderRadius: 2, px: 3, py: 1.5, textTransform: 'none', textAlign: 'left', justifyContent: 'space-between', display: 'flex', fontWeight: 500, boxShadow: selected ? 3 : 0, borderColor: '#bdbdbd', bgcolor: selected ? '#1976d2' : '#fff', color: selected ? '#fff' : '#222', '&:hover': { bgcolor: selected ? '#1565c0' : '#f5f5f5', boxShadow: 2 } }}>
-                                    <span>{variant.name}</span><span style={{ fontWeight: 700 }}>{variant.preis}€</span>
+                                <Box key={`${variant.name}-${variantIndex}`} sx={serviceOptionRowStyles(selected)}>
+                                  <Button variant="text" aria-pressed={selected} onClick={() => selectVariant(service, variant)} sx={serviceOptionButtonStyles()}>
+                                    <span style={{ overflowWrap: 'anywhere' }}>{variant.name}</span><span style={{ fontWeight: 750, whiteSpace: 'nowrap' }}>{formatEuroPrice(variant.preis)}</span>
                                   </Button>
-                                  {description && <IconButton aria-label={`Informationen zu ${variant.name}`} title="Weitere Informationen" onClick={() => setInfoDialog({ title: `${service.shortDesc} – ${variant.name}`, description, service, variant })} sx={{ alignSelf: 'center' }}><InfoOutlinedIcon /></IconButton>}
+                                  {description && <IconButton aria-label={`Informationen zu ${variant.name}`} title="Weitere Informationen" onClick={() => setInfoDialog({ title: `${service.shortDesc} – ${variant.name}`, description, service, variant })} sx={{ width: 52, flexShrink: 0, alignSelf: 'stretch', borderLeft: '1px solid #dce2e8', borderRadius: 0, color: '#68727c', '&:hover': { bgcolor: 'rgba(25, 118, 210, 0.06)' } }}><InfoOutlinedIcon /></IconButton>}
                                 </Box>
                               );
                             })}
@@ -426,11 +492,11 @@ export default function CheckoutExperience({ slug, search }: Props) {
                         </AccordionDetails>
                       </Accordion>
                     ) : (
-                      <Box key={`${service.shortDesc}-${index}`} sx={{ display: 'flex', alignItems: 'stretch', gap: 0.5 }}>
-                        <Button variant={selectedDienstleistung?.shortDesc === service.shortDesc ? 'contained' : 'outlined'} onClick={() => selectService(service)} sx={{ flex: 1, borderRadius: 2, px: 3, py: 2, textTransform: 'none', textAlign: 'left', justifyContent: 'space-between', display: 'flex', fontWeight: 600, width: '100%', minWidth: 220, boxShadow: selectedDienstleistung?.shortDesc === service.shortDesc ? 4 : 1, borderColor: '#bdbdbd', bgcolor: selectedDienstleistung?.shortDesc === service.shortDesc ? '#e3f2fd' : '#fff', color: '#222', '&:hover': { bgcolor: '#f5f5f5', boxShadow: 3 } }}>
-                          <span>{service.shortDesc}</span><span style={{ fontWeight: 700 }}>{service.price}€</span>
+                      <Box key={`${service.shortDesc}-${index}`} sx={serviceOptionRowStyles(selectedDienstleistung?.shortDesc === service.shortDesc)}>
+                        <Button variant="text" aria-pressed={selectedDienstleistung?.shortDesc === service.shortDesc} onClick={() => selectService(service)} sx={serviceOptionButtonStyles()}>
+                          <span style={{ overflowWrap: 'anywhere' }}>{service.shortDesc}</span><span style={{ fontWeight: 750, whiteSpace: 'nowrap' }}>{formatEuroPrice(service.price)}</span>
                         </Button>
-                        {checkoutInfoText(service) && <IconButton aria-label={`Informationen zu ${service.shortDesc}`} title="Weitere Informationen" onClick={() => setInfoDialog({ title: service.shortDesc, description: checkoutInfoText(service), service })} sx={{ alignSelf: 'center' }}><InfoOutlinedIcon /></IconButton>}
+                        {checkoutInfoText(service) && <IconButton aria-label={`Informationen zu ${service.shortDesc}`} title="Weitere Informationen" onClick={() => setInfoDialog({ title: service.shortDesc, description: checkoutInfoText(service), service })} sx={{ width: 52, flexShrink: 0, alignSelf: 'stretch', borderLeft: '1px solid #dce2e8', borderRadius: 0, color: '#68727c', '&:hover': { bgcolor: 'rgba(25, 118, 210, 0.06)' } }}><InfoOutlinedIcon /></IconButton>}
                       </Box>
                     ))}
                   </Box>
@@ -438,7 +504,7 @@ export default function CheckoutExperience({ slug, search }: Props) {
               )}
 
               {!hasWertGutschein && !hasDienstleistungGutschein && <Typography variant="body2" color="text.secondary">Es sind aktuell keine Gutscheine verfügbar.</Typography>}
-              <Box sx={{ mt: 3, display: 'flex', justifyContent: 'flex-start' }}>
+              <Box sx={{ mt: 3, display: 'flex', justifyContent: { xs: 'center', md: 'flex-start' } }}>
                 <Button variant="contained" size="large" onClick={continueToPayment} disabled={(gutscheinType === 'wert' && (!betrag || betrag <= 0)) || (gutscheinType === 'dienstleistung' && !selectedDienstleistung)} sx={{ borderRadius: 2, px: 4, py: 1.5, fontWeight: 600, boxShadow: 2, textTransform: 'none', bgcolor: '#1976d2', '&:hover': { bgcolor: '#1565c0' } }}>
                   {checkoutData.isDemo ? 'Demo-Zahlung fortsetzen' : 'Jetzt zahlen'}
                 </Button>

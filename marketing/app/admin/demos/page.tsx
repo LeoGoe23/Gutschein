@@ -20,6 +20,8 @@ import AddIcon from '@mui/icons-material/Add';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import DeleteIcon from '@mui/icons-material/Delete';
 import StorefrontIcon from '@mui/icons-material/Storefront';
+import ArrowBackIosNewIcon from '@mui/icons-material/ArrowBackIosNew';
+import ArrowForwardIosIcon from '@mui/icons-material/ArrowForwardIos';
 import { auth } from '../../firebase';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || 'https://gutschein-backend.fly.dev';
@@ -30,8 +32,21 @@ type DemoAnalysis = {
   industry: string;
   phone: string;
   companyImageDataUrl: string;
+  selectedImageIndex: number;
+  imageCandidates: DemoImageCandidate[];
   services: DemoService[];
   scannedPages: ScannedPage[];
+};
+
+type DemoImageCandidate = {
+  index: number;
+  url: string;
+  alt: string;
+  kind: string;
+  sizeBytes: number;
+  dataUrl: string;
+  qualityScore?: number;
+  qualityReason?: string;
 };
 
 type ScannedPage = {
@@ -92,6 +107,7 @@ export default function AdminDemosPage() {
   const [testEmail, setTestEmail] = useState('');
   const [voucherAmount, setVoucherAmount] = useState('25');
   const [analysis, setAnalysis] = useState<DemoAnalysis | null>(null);
+  const [imageDimensions, setImageDimensions] = useState<{ width: number; height: number } | null>(null);
   const [analyzedInput, setAnalyzedInput] = useState('');
   const [createdDemo, setCreatedDemo] = useState<CreatedDemo | null>(null);
   const [demoShops, setDemoShops] = useState<DemoListItem[]>([]);
@@ -146,6 +162,7 @@ export default function AdminDemosPage() {
     setSuccess('');
     setCreatedDemo(null);
     setAnalysis(null);
+    setImageDimensions(null);
 
     try {
       const response = await fetch(`${API_BASE}/api/admin/demos/analyze`, {
@@ -156,8 +173,16 @@ export default function AdminDemosPage() {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Website konnte nicht analysiert werden.');
       const analyzed = result as DemoAnalysis;
+      const imageCandidates = Array.isArray(analyzed.imageCandidates) ? analyzed.imageCandidates : [];
+      const selectedImageIndex = Number.isInteger(analyzed.selectedImageIndex) &&
+        analyzed.selectedImageIndex >= 0 && analyzed.selectedImageIndex < imageCandidates.length
+        ? analyzed.selectedImageIndex
+        : 0;
       setAnalysis({
         ...analyzed,
+        imageCandidates,
+        selectedImageIndex,
+        companyImageDataUrl: imageCandidates[selectedImageIndex]?.dataUrl || analyzed.companyImageDataUrl,
         services: (Array.isArray(analyzed.services) ? analyzed.services : []).map((service) => ({ ...service, selected: true })),
         scannedPages: Array.isArray(analyzed.scannedPages) ? analyzed.scannedPages : [],
       });
@@ -167,6 +192,17 @@ export default function AdminDemosPage() {
     } finally {
       setAnalyzing(false);
     }
+  };
+
+  const selectImageCandidate = (index: number) => {
+    const candidate = analysis?.imageCandidates[index];
+    if (!candidate) return;
+    setImageDimensions(null);
+    setAnalysis((current) => current ? {
+      ...current,
+      selectedImageIndex: index,
+      companyImageDataUrl: candidate.dataUrl,
+    } : current);
   };
 
   const handleCreate = async (event: FormEvent<HTMLFormElement>) => {
@@ -448,11 +484,57 @@ export default function AdminDemosPage() {
               )}
             </Box>
 
-            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '200px 1fr' }, gap: 2, alignItems: 'center' }}>
-              <Box component="img" src={analysis.companyImageDataUrl} alt={`Von der KI ausgewähltes Bild für ${analysis.companyName}`} sx={{ width: '100%', aspectRatio: '4 / 3', objectFit: 'cover', borderRadius: 1, border: '1px solid #dce2e8' }} />
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '260px 1fr' }, gap: 2, alignItems: 'center' }}>
+              <Box sx={{ display: 'grid', gridTemplateColumns: '36px minmax(0, 1fr) 36px', alignItems: 'center', gap: 0.5 }}>
+                <IconButton
+                  aria-label="Vorheriges Bild"
+                  title="Vorheriges Bild"
+                  disabled={analysis.imageCandidates.length < 2}
+                  onClick={() => selectImageCandidate((analysis.selectedImageIndex - 1 + analysis.imageCandidates.length) % analysis.imageCandidates.length)}
+                  size="small"
+                >
+                  <ArrowBackIosNewIcon fontSize="small" />
+                </IconButton>
+                <Box
+                  key={analysis.companyImageDataUrl}
+                  component="img"
+                  src={analysis.companyImageDataUrl}
+                  alt={analysis.imageCandidates[analysis.selectedImageIndex]?.alt || `Unternehmensbild für ${analysis.companyName}`}
+                  onLoad={(event) => setImageDimensions({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })}
+                  sx={{ width: '100%', aspectRatio: '4 / 3', objectFit: 'contain', bgcolor: '#f3f5f6', borderRadius: 1, border: '1px solid #dce2e8' }}
+                />
+                <IconButton
+                  aria-label="Nächstes Bild"
+                  title="Nächstes Bild"
+                  disabled={analysis.imageCandidates.length < 2}
+                  onClick={() => selectImageCandidate((analysis.selectedImageIndex + 1) % analysis.imageCandidates.length)}
+                  size="small"
+                >
+                  <ArrowForwardIosIcon fontSize="small" />
+                </IconButton>
+              </Box>
               <Stack spacing={1}>
-                <Typography variant="body2" sx={{ fontWeight: 700 }}>KI-Auswahl des Unternehmensbilds</Typography>
-                <Typography variant="body2" color="text.secondary">Quelle: {analysis.website}</Typography>
+                <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                  Bild {analysis.selectedImageIndex + 1} von {Math.max(analysis.imageCandidates.length, 1)}
+                  {analysis.imageCandidates[analysis.selectedImageIndex]?.qualityScore
+                    ? ` · KI-Qualität ${analysis.imageCandidates[analysis.selectedImageIndex].qualityScore}/5`
+                    : ' · keine KI-Bewertung'}
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
+                  Auflösung: {imageDimensions
+                    ? `${imageDimensions.width} × ${imageDimensions.height} px (${(imageDimensions.width * imageDimensions.height / 1_000_000).toFixed(1)} MP)`
+                    : 'wird ermittelt …'}
+                  {analysis.imageCandidates[analysis.selectedImageIndex] &&
+                    ` · ${(analysis.imageCandidates[analysis.selectedImageIndex].sizeBytes / 1024).toFixed(0)} KB`}
+                </Typography>
+                {analysis.imageCandidates[analysis.selectedImageIndex]?.qualityReason && (
+                  <Typography variant="body2" color="text.secondary">
+                    {analysis.imageCandidates[analysis.selectedImageIndex].qualityReason}
+                  </Typography>
+                )}
+                <Typography component="a" href={analysis.imageCandidates[analysis.selectedImageIndex]?.url || analysis.website} target="_blank" rel="noreferrer" variant="caption" color="primary" sx={{ overflowWrap: 'anywhere' }}>
+                  Bildquelle öffnen
+                </Typography>
               </Stack>
             </Box>
 

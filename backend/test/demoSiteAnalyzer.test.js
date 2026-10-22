@@ -209,6 +209,22 @@ test('infers duration variants from repeated service names', () => {
   ]);
 });
 
+test('preserves explicit variants so prices stay grouped by treatment', () => {
+  const services = normalizeServices([
+    { name: 'Kleine Ausreinigungsbehandlung', variantName: 'für Jugendliche (bis 20 Jahre)', price: 32, sourcePageIndex: 0 },
+    { name: 'Kleine Ausreinigungsbehandlung', variantName: 'für Erwachsene', price: 42, sourcePageIndex: 0 },
+    { name: 'Browlifting', variantName: 'ohne Färben', price: 55, sourcePageIndex: 0 },
+    { name: 'Browlifting', variantName: 'inkl. Färben', price: 65, sourcePageIndex: 0 },
+  ], [{ url: 'https://studio.example/preise' }]);
+
+  assert.deepEqual(services.map(({ name, variantName, price }) => ({ name, variantName, price })), [
+    { name: 'Kleine Ausreinigungsbehandlung', variantName: 'für Jugendliche (bis 20 Jahre)', price: 32 },
+    { name: 'Kleine Ausreinigungsbehandlung', variantName: 'für Erwachsene', price: 42 },
+    { name: 'Browlifting', variantName: 'ohne Färben', price: 55 },
+    { name: 'Browlifting', variantName: 'inkl. Färben', price: 65 },
+  ]);
+});
+
 test('parses Claude JSON codefences and leading explanation text', () => {
   assert.deepEqual(parseModelJson('```json\n{"companyName":"Studio","services":[]}\n```'), {
     companyName: 'Studio',
@@ -257,6 +273,8 @@ test('analyzes the homepage, sitemap prices, structured offers, and AI offers to
   const pdfUrl = 'https://studio.example/download?id=123';
   const fetchedUrls = [];
   let aiPages = [];
+  let aiImageDetails = [];
+  let imageSelectionPrompt = '';
   let openRouterOptions;
   let requestedModel;
   const previousModel = process.env.OPENROUTER_MODEL;
@@ -320,11 +338,16 @@ test('analyzes the homepage, sitemap prices, structured offers, and AI offers to
               async create(request) {
                 requestedModel = request.model;
                 aiPages = JSON.parse(request.messages[1].content[0].text).pages;
+                aiImageDetails = request.messages[1].content
+                  .filter((item) => item.type === 'image_url')
+                  .map((item) => item.image_url.detail);
+                imageSelectionPrompt = request.messages[0].content;
                 return { choices: [{ message: { content: JSON.stringify({
                   companyName: 'Studio Nord',
                   industry: 'Wellness',
                   phone: '',
                   imageIndex: 0,
+                  imageAssessments: [{ imageIndex: 0, qualityScore: 4, qualityReason: 'Scharf und gut belichtet.' }],
                   services: [{ name: 'Tiefengewebe Massage', description: '90 Minuten', price: 119, sourcePageIndex: 2 }],
                 }) } }] };
               },
@@ -337,6 +360,13 @@ test('analyzes the homepage, sitemap prices, structured offers, and AI offers to
     assert.deepEqual(aiPages.map((page) => page.url), [baseUrl, priceUrl, pdfUrl]);
     assert.equal(openRouterOptions.baseURL, 'https://openrouter.ai/api/v1');
     assert.equal(requestedModel, 'anthropic/claude-haiku-5.5');
+    assert.deepEqual(aiImageDetails, ['high']);
+    assert.match(imageSelectionPrompt, /nach Schärfe, Detailgrad\/Auflösung, Belichtung/);
+    assert.equal(result.selectedImageIndex, 0);
+    assert.deepEqual(result.imageCandidates.map(({ index, qualityScore, qualityReason, sizeBytes }) => ({ index, qualityScore, qualityReason, sizeBytes })), [
+      { index: 0, qualityScore: 4, qualityReason: 'Scharf und gut belichtet.', sizeBytes: Buffer.byteLength('fake-image-bytes') },
+    ]);
+    assert.match(result.imageCandidates[0].dataUrl, /^data:image\/png;base64,/);
     assert.match(aiPages[2].text, /Tiefengewebe Massage 90 Minuten 119,00 EUR/);
     assert.ok(fetchedUrls.includes('https://studio.example/sitemap.xml'));
     assert.equal(result.services.length, 3);

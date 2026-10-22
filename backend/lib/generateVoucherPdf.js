@@ -26,7 +26,7 @@ async function generateVoucherPdf({ shopData, purchase, voucherCode, issuedAt = 
   const website = String(companyData.Website || '');
   const designUrl = typeof checkout.GutscheinDesignURL === 'string' ? checkout.GutscheinDesignURL : '';
   const designConfig = checkout.DesignConfig || {};
-  const background = await readImageBuffer(designUrl || checkout.BildURL);
+  const background = isDemo ? null : await readImageBuffer(designUrl || checkout.BildURL);
   const serviceTitle = purchase.voucherKind === 'service' ? purchase.voucherTitle : '';
   const amountLabel = serviceTitle ? serviceTitle : `€ ${Number(purchase.amountInCents / 100).toFixed(2).replace('.', ',')}`;
   const doc = new PDFDocument({ size: [PAGE_WIDTH, PAGE_HEIGHT], margin: 0, compress: true });
@@ -36,6 +36,16 @@ async function generateVoucherPdf({ shopData, purchase, voucherCode, issuedAt = 
     doc.on('end', () => resolve(Buffer.concat(chunks)));
     doc.on('error', reject);
   });
+
+  if (isDemo) {
+    doc.rect(0, 0, PAGE_WIDTH, PAGE_HEIGHT).fill('#ffffff');
+    doc.fillColor('#222222').font('Helvetica-Bold').fontSize(20)
+      .text('Vielen Dank für das Ausprobieren der Demo!', 40, 350, { width: PAGE_WIDTH - 80, align: 'center' });
+    doc.fillColor('#606a73').font('Helvetica').fontSize(16)
+      .text('Hier befindet sich später der Gutschein', 40, 395, { width: PAGE_WIDTH - 80, align: 'center' });
+    doc.end();
+    return completed;
+  }
 
   if (background) {
     doc.image(background, 0, 0, { fit: [PAGE_WIDTH, PAGE_HEIGHT], align: 'center', valign: 'center' });
