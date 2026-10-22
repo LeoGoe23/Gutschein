@@ -351,18 +351,16 @@ export default function PaymentForm({ betrag, onPaymentSuccess, stripeAccountId,
         } });
         setError(getFriendlyPaymentError(confirmationError));
       } else if ((paymentIntent?.status === 'succeeded' || paymentIntent?.status === 'processing') && paymentIntent.id) {
-        if (paymentIntent.status === 'succeeded') {
-          void fetch(`${API_BASE}/api/zahlung/complete-payment`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ paymentIntentId: paymentIntent.id, slug }),
-          }).then(async (response) => {
-            if (!response.ok && response.status !== 202) {
-              const result = await response.json().catch(() => ({}));
-              console.error('Server-Fulfillment wird über den Stripe-Webhook fortgesetzt:', result.error || response.status);
-            }
-          }).catch((fulfillmentError) => console.error('Server-Fulfillment wird über den Stripe-Webhook fortgesetzt:', fulfillmentError));
-        }
+        void fetch(`${API_BASE}/api/zahlung/complete-payment`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ paymentIntentId: paymentIntent.id, slug }),
+        }).then(async (response) => {
+          if (!response.ok && response.status !== 202) {
+            const result = await response.json().catch(() => ({}));
+            console.error('Server-Fulfillment wird über den Stripe-Webhook fortgesetzt:', result.error || response.status);
+          }
+        }).catch((fulfillmentError) => console.error('Server-Fulfillment wird über den Stripe-Webhook fortgesetzt:', fulfillmentError));
         onPaymentSuccess(betrag!, customerEmail, paymentIntent.id);
       } else {
         void recordFailedAttempt({ phase: 'confirm_payment', reason: 'unexpected_payment_status', slug, amount: betrag, customerEmail: customerEmail || null, stripeAccountId: stripeAccountId || null, apiUrl: API_BASE, isTestMode, details: {

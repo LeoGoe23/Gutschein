@@ -49,10 +49,22 @@ test('accepts only a succeeded, matching EUR payment and retrieves it in the con
   const result = await verifyPaymentIntent({ ...expected, stripe });
 
   assert.equal(result.status, 'succeeded');
-  assert.deepEqual(stripe.calls, [[expected.paymentIntentId, {}, { stripeAccount: expected.stripeAccountId }]]);
+  assert.deepEqual(stripe.calls, [[expected.paymentIntentId, { expand: ['payment_method'] }, { stripeAccount: expected.stripeAccountId }]]);
 });
 
-test('rejects processing payments', async () => {
+test('accepts a processing SEPA debit but rejects other processing payments', async () => {
+  const sepa = createStripe(succeededIntent({ status: 'processing', amount_received: 0, payment_method: { type: 'sepa_debit' } }));
+  const result = await verifyPaymentIntent({ ...expected, stripe: sepa });
+  assert.equal(result.status, 'processing');
+
+  const card = createStripe(succeededIntent({ status: 'processing', amount_received: 0, payment_method: { type: 'card' } }));
+  await assert.rejects(verifyPaymentIntent({ ...expected, stripe: card }), { statusCode: 409 });
+
+  const wrongAmount = createStripe(succeededIntent({ status: 'processing', amount: 100, amount_received: 0, payment_method: { type: 'sepa_debit' } }));
+  await assert.rejects(verifyPaymentIntent({ ...expected, stripe: wrongAmount }), { statusCode: 400 });
+});
+
+test('rejects processing payments without a SEPA debit', async () => {
   const stripe = createStripe(succeededIntent({ status: 'processing' }));
   await assert.rejects(verifyPaymentIntent({ ...expected, stripe }), { statusCode: 409 });
 });

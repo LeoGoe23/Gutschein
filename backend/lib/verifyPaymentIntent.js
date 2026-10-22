@@ -18,12 +18,14 @@ async function verifyPaymentIntent({
   }
 
   const requestOptions = stripeAccountId ? { stripeAccount: stripeAccountId } : undefined;
-  const paymentIntent = await stripe.paymentIntents.retrieve(paymentIntentId, {}, requestOptions);
+  const paymentIntent = await stripe.paymentIntents.retrieve(paymentIntentId, { expand: ['payment_method'] }, requestOptions);
 
-  if (paymentIntent.id !== paymentIntentId || paymentIntent.status !== 'succeeded') {
+  // SEPA-Lastschriften bleiben mehrere Tage "processing"; der Gutschein geht wie bisher sofort raus.
+  const isSepaProcessing = paymentIntent.status === 'processing' && paymentIntent.payment_method?.type === 'sepa_debit';
+  if (paymentIntent.id !== paymentIntentId || (paymentIntent.status !== 'succeeded' && !isSepaProcessing)) {
     throw verificationError('Die Stripe-Zahlung ist nicht abgeschlossen.');
   }
-  if (paymentIntent.currency !== 'eur' || paymentIntent.amount !== amountInCents || paymentIntent.amount_received !== amountInCents) {
+  if (paymentIntent.currency !== 'eur' || paymentIntent.amount !== amountInCents || (!isSepaProcessing && paymentIntent.amount_received !== amountInCents)) {
     throw verificationError('Betrag oder Währung der Stripe-Zahlung stimmen nicht überein.', 400);
   }
 
