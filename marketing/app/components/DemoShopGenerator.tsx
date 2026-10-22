@@ -102,13 +102,13 @@ export default function DemoShopGenerator({ title = 'Ihre Website eingeben', com
         <Stack spacing={1.5}>
           <TextField
             label="Website-Adresse"
-            type="url"
             required
             fullWidth
             value={website}
             onChange={(event) => setWebsite(event.target.value)}
-            placeholder="https://beispiel.de"
+            placeholder="beispiel.de"
             autoComplete="url"
+            slotProps={{ htmlInput: { inputMode: 'url', autoCapitalize: 'none', autoCorrect: 'off' } }}
             disabled={creating}
           />
           <Button

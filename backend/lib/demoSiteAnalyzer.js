@@ -79,6 +79,12 @@ function normalizePublicUrl(value) {
   return parsed;
 }
 
+// Nur für Nutzereingaben: ergänzt fehlendes Schema ("beispiel.de" -> "https://beispiel.de").
+function normalizeWebsiteInput(value) {
+  const input = String(value ?? '').trim();
+  return normalizePublicUrl(/^[a-z][a-z0-9+.-]*:\/\//i.test(input) ? input : `https://${input}`);
+}
+
 async function resolvePublicAddress(hostname) {
   const cleanHostname = hostname.replace(/^\[|\]$/g, '');
   const addresses = net.isIP(cleanHostname)
@@ -589,7 +595,7 @@ async function analyzePublicWebsite(website, dependencies = {}) {
   const fetchPage = dependencies.fetchPage || fetchBounded;
   const createOpenRouterClient = dependencies.createOpenRouterClient || ((options) => new OpenAI(options));
 
-  const pageUrl = normalizePublicUrl(website);
+  const pageUrl = normalizeWebsiteInput(website);
   const page = await fetchPage(pageUrl.toString(), MAX_PAGE_BYTES);
   if (!['text/html', 'application/xhtml+xml'].includes(page.contentType)) {
     throw analyzerError('Die eingegebene Adresse liefert keine HTML-Seite.', 422);
@@ -741,6 +747,7 @@ module.exports = {
   extractPdfPageData,
   isPublicAddress,
   normalizePublicUrl,
+  normalizeWebsiteInput,
   normalizeServices,
   splitServiceVariant,
   parseModelJson,

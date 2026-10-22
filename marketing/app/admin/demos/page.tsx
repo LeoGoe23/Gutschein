@@ -364,12 +364,12 @@ export default function AdminDemosPage() {
         <Stack spacing={2}>
           <TextField
             label="Website des Unternehmens"
-            type="url"
             required
             fullWidth
             value={website}
             onChange={(event) => updateWebsite(event.target.value)}
-            placeholder="https://beispiel.de"
+            placeholder="beispiel.de"
+            slotProps={{ htmlInput: { inputMode: 'url', autoCapitalize: 'none', autoCorrect: 'off' } }}
           />
           <Button type="submit" variant="outlined" startIcon={analyzing ? <CircularProgress size={18} /> : <AutoAwesomeIcon />} disabled={analyzing} sx={{ alignSelf: { sm: 'flex-start' } }}>
             {analyzing ? 'Website wird analysiert …' : 'Website analysieren'}

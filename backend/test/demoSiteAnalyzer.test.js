@@ -10,6 +10,7 @@ const {
   extractStructuredServices,
   isPublicAddress,
   normalizePublicUrl,
+  normalizeWebsiteInput,
   parseSitemapResponse,
   parseModelJson,
     normalizeServices,
@@ -47,6 +48,17 @@ test('normalizes public URLs and rejects local addresses or credentials', () => 
   assert.throws(() => normalizePublicUrl('https://user:password@example.com'));
   assert.throws(() => normalizePublicUrl('https://example.com:8080'));
   assert.throws(() => normalizePublicUrl('file:///etc/passwd'));
+  assert.throws(() => normalizePublicUrl('recover-club.de'));
+});
+
+test('adds https:// to website input typed without a scheme', () => {
+  assert.equal(normalizeWebsiteInput('recover-club.de').toString(), 'https://recover-club.de/');
+  assert.equal(normalizeWebsiteInput('  www.example.com/preise ').toString(), 'https://www.example.com/preise');
+  assert.equal(normalizeWebsiteInput('http://example.com').toString(), 'http://example.com/');
+  assert.throws(() => normalizeWebsiteInput('localhost'));
+  assert.throws(() => normalizeWebsiteInput('javascript:alert(1)'));
+  assert.throws(() => normalizeWebsiteInput('ftp://example.com'));
+  assert.throws(() => normalizeWebsiteInput(''));
 });
 
 test('extracts page metadata and deduplicated absolute image candidates', () => {
