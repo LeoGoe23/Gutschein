@@ -222,7 +222,7 @@ export default function GutscheineErklaert() {
             </Typography>
             <Stack spacing={1.5}>
               {[
-                'In Sekunden erstellt',
+                'In Sekundenschnelle erstellt',
                 'Ihre Angebote und Preise übernommen',
                 'Kostenlos ausprobieren, keine echte Zahlung',
               ].map((benefit) => (

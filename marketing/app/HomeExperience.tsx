@@ -130,12 +130,12 @@ export default function HomeExperience({ heroCopy, generatorCopy, benefits, appS
     <Box sx={{ width: '100%', overflowX: 'hidden', color: '#222' }}>
       <Box component="main">
         <Box component="section" sx={{ position: 'relative', overflow: 'hidden', bgcolor: '#f4f4f4', height: { md: '100svh' } }}>
-          <Box component="header" sx={{ position: 'absolute', inset: '0 0 auto', zIndex: 3, display: 'flex', alignItems: 'center', justifyContent: 'space-between', px: { xs: 2, md: '3%' }, py: 1.5 }}>
-            <Box component="a" href="/" aria-label="Gutscheinery Startseite" sx={{ display: 'flex', alignItems: 'center', textDecoration: 'none', color: 'inherit' }}>
-              <Image src="/logo.png" alt="" width={52} height={52} sizes="52px" loading="eager" style={{ objectFit: 'contain' }} />
-              <Typography sx={{ ml: 1.5, fontSize: '1.15rem', fontWeight: 800 }}>GutscheinFabrik</Typography>
+          <Box component="header" sx={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'space-between', bgcolor: '#f4f4f4', px: { xs: 2, md: '3%' }, py: { xs: 1.5, md: 2 }, minHeight: { xs: 76, md: 88 }, borderBottom: '1px solid #d9dee8', boxSizing: 'border-box' }}>
+            <Box component="a" href="/" aria-label="Gutscheinery Startseite" sx={{ position: 'relative', zIndex: 3, display: 'flex', alignItems: 'center', textDecoration: 'none', color: 'inherit' }}>
+              <Image src="/logo.png" alt="" width={60} height={60} sizes="60px" loading="eager" style={{ objectFit: 'contain' }} />
+              <Typography sx={{ ml: 1.5, fontSize: '1.22rem', fontWeight: 800 }}>GutscheinFabrik</Typography>
             </Box>
-            <Stack direction="row" spacing={3} sx={{ display: { xs: 'none', md: 'flex' }, alignItems: 'center' }}>
+            <Stack direction="row" spacing={3} sx={{ position: 'relative', zIndex: 3, display: { xs: 'none', md: 'flex' }, alignItems: 'center' }}>
               <Button onClick={() => scrollTo('gutschein-generator')} color="inherit">GutscheinLink</Button>
               <Button onClick={() => scrollTo('vorteile')} color="inherit">Vorteile</Button>
               <Button href="/blog" color="inherit">Blog</Button>
@@ -154,10 +154,10 @@ export default function HomeExperience({ heroCopy, generatorCopy, benefits, appS
                   </Menu>
                 </>
               ) : (
-                <Button variant="outlined" onClick={() => setLoginOpen(true)} sx={{ borderRadius: 20, px: 2.5, fontWeight: 750 }}>Einloggen</Button>
+                <Button variant="outlined" onClick={() => setLoginOpen(true)} sx={{ borderRadius: 20, px: 2.5, fontWeight: 750, color: '#4f46e5', borderColor: '#4f46e5' }}>Einloggen</Button>
               )}
             </Stack>
-            <IconButton aria-label="Navigation öffnen" onClick={() => setDrawerOpen(true)} sx={{ display: { xs: 'inline-flex', md: 'none' } }}>
+            <IconButton aria-label="Navigation öffnen" onClick={() => setDrawerOpen(true)} sx={{ position: 'relative', zIndex: 3, display: { xs: 'inline-flex', md: 'none' } }}>
               <MenuIcon />
             </IconButton>
           </Box>
@@ -177,8 +177,8 @@ export default function HomeExperience({ heroCopy, generatorCopy, benefits, appS
             </List>
           </Drawer>
 
-          <Box sx={{ maxWidth: 1600, mx: 'auto', minHeight: { xs: 'auto', md: '100svh' }, px: { xs: 2.5, md: '7%' }, pt: { xs: 10, md: 0 }, pb: { xs: 2, md: 0 }, display: 'grid', gridTemplateColumns: { xs: '1fr', md: '0.82fr 1.18fr' }, alignItems: 'center', gap: { xs: 2, md: 0 } }}>
-            <Box sx={{ position: 'relative', zIndex: 2, maxWidth: 620, gridColumn: { xs: 1, md: 1 }, gridRow: { xs: 1, md: 1 }, textAlign: { xs: 'center', md: 'left' }, py: { xs: 1, md: 8 } }}>
+          <Box sx={{ maxWidth: 1600, mx: 'auto', minHeight: { xs: 'auto', md: 'calc(100svh - 88px)' }, px: { xs: 2.5, md: '7%' }, pt: { xs: 3, md: 0 }, pb: { xs: 2, md: 0 }, display: 'grid', gridTemplateColumns: { xs: '1fr', md: '0.82fr 1.18fr' }, alignItems: 'center', gap: { xs: 2, md: 0 } }}>
+            <Box sx={{ position: 'relative', zIndex: 3, maxWidth: 620, gridColumn: { xs: 1, md: 1 }, gridRow: { xs: 1, md: 1 }, textAlign: { xs: 'center', md: 'left' }, py: { xs: 1, md: 8 } }}>
               <Stack spacing={{ xs: 2, md: 4 }}>
                 {heroCopy}
                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ justifyContent: { xs: 'center', md: 'flex-start' } }}>
@@ -187,7 +187,7 @@ export default function HomeExperience({ heroCopy, generatorCopy, benefits, appS
                 </Stack>
               </Stack>
             </Box>
-            <Box component="picture" sx={{ display: { xs: 'none', md: 'block' }, position: { md: 'absolute' }, top: { md: 0 }, right: { md: 0 }, width: '55%', height: '100%', pointerEvents: 'none' }}>
+            <Box component="picture" sx={{ display: { xs: 'none', md: 'block' }, position: { md: 'absolute' }, top: { md: 0 }, right: { md: 0 }, width: '55%', height: '100%', zIndex: 2, pointerEvents: 'none' }}>
               <source media="(min-width: 900px)" srcSet="/home.svg" />
               <Box component="img" src="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=" alt="Digitale Gutscheine online verkaufen und verwalten" sx={{ width: '100%', height: '100%', objectFit: 'contain', objectPosition: 'top right' }} />
             </Box>

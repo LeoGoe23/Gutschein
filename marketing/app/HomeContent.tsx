@@ -21,7 +21,7 @@ export function HomeGeneratorCopy() {
     <div className={styles.generatorCopy}>
       <p className={styles.eyebrow}>DIREKT AUSPROBIEREN</p>
       <h2 className={styles.generatorTitle}>Direkt sehen, wie es funktioniert</h2>
-      <p className={styles.heroDescription}>Website eingeben und in wenigen Sekunden einen persönlichen Gutscheinshop mit Angeboten, Preisen und passendem Bild erhalten.</p>
+      <p className={styles.heroDescription}>Website eingeben und in Sekundenschnelle einen persönlichen Gutscheinshop mit Angeboten, Preisen und passendem Bild erhalten.</p>
       <ul className={styles.heroBenefits}>
         {[
           'Angebote und Preise automatisch erkennen',

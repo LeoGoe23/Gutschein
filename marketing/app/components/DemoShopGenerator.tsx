@@ -11,6 +11,7 @@ import {
   Typography,
 } from '@mui/material';
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
+import BoltIcon from '@mui/icons-material/Bolt';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 
@@ -121,6 +122,10 @@ export default function DemoShopGenerator({ title = 'Ihre Website eingeben', com
           >
             {creating ? 'Wird erstellt …' : compact ? 'Vorschau jetzt erstellen' : 'GutscheinLink erstellen'}
           </Button>
+          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 0.75, color: '#16866a' }}>
+            <BoltIcon sx={{ fontSize: 18 }} />
+            <Typography variant="body2" sx={{ fontWeight: 600 }}>In Sekundenschnelle erstellt</Typography>
+          </Box>
         </Stack>
       </Box>
       {!compact && (
