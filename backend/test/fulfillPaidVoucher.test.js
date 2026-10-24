@@ -3,7 +3,9 @@ const { test, beforeEach } = require('node:test');
 const firebaseAdmin = require('../lib/firebaseAdmin');
 const stripeRuntime = require('../lib/stripeRuntime');
 const storage = require('../lib/voucherPdfStorage');
+const QRCode = require('qrcode');
 const pdfGenerator = require('../lib/generateVoucherPdf');
+const actualPdfGenerator = pdfGenerator.generateVoucherPdf;
 const previousStorageBucket = process.env.FIREBASE_STORAGE_BUCKET;
 process.env.FIREBASE_STORAGE_BUCKET = 'test-bucket';
 
@@ -105,7 +107,8 @@ storage.uploadVoucherPdf = async (_pdf, _code, options) => {
   uploadCalls.push(options);
   return { downloadURL: 'https://storage.test/voucher.pdf', delete: async () => {} };
 };
-pdfGenerator.generateVoucherPdf = async ({ voucherCode }) => Buffer.from(`%PDF-1.4 ${voucherCode}`);
+const mockedPdfGenerator = async ({ voucherCode }) => Buffer.from(`%PDF-1.4 ${voucherCode}`);
+pdfGenerator.generateVoucherPdf = mockedPdfGenerator;
 require('nodemailer').createTransport = () => ({
   verify() {},
   async sendMail(message) {
@@ -198,6 +201,29 @@ test('sends the congratulations notification to the shop account email', async (
   assert.match(sentMail.messages[1].subject, /Herzlichen Glückwunsch/);
   assert.match(sentMail.messages[1].html, /Gutschein-Code/);
   assert.match(sentMail.messages[1].html, /Empfänger/);
+});
+
+test('sends the paid voucher when configured QR generation fails', async () => {
+  const originalToBuffer = QRCode.toBuffer;
+  pdfGenerator.generateVoucherPdf = actualPdfGenerator;
+  shopData.Checkout.DesignConfig = { qr: { x: 120, y: 240, size: 100 } };
+  QRCode.toBuffer = async () => { throw new Error('QR encoder unavailable'); };
+
+  try {
+    const result = await fulfillPaidVoucher(paymentIntent.id);
+    const status = await getPaymentFulfillmentStatus(paymentIntent.id);
+
+    assert.equal(result.status, 'sent');
+    assert.equal(status.status, 'sent');
+    assert.equal(sentMail.messages.length, 1);
+    assert.equal(uploadCalls.length, 1);
+    assert.equal(sentMail.messages[0].attachments[0].content.subarray(0, 5).toString(), '%PDF-');
+    assert.doesNotMatch(sentMail.messages[0].attachments[0].content.toString('latin1'), /\/Subtype\s*\/Image/);
+  } finally {
+    QRCode.toBuffer = originalToBuffer;
+    pdfGenerator.generateVoucherPdf = mockedPdfGenerator;
+    delete shopData.Checkout.DesignConfig;
+  }
 });
 
 test.after(() => {

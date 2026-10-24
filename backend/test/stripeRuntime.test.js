@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { createStripeClient, getStripeConfig, getStripeWebhookSecrets } = require('../lib/stripeRuntime');
+const { createLiveStripeClient, createStripeClient, getStripeConfig, getStripeWebhookSecrets } = require('../lib/stripeRuntime');
 
 test('selects the sandbox key when the single mode switch is enabled', () => {
   const config = getStripeConfig({
@@ -37,6 +37,24 @@ test('creates the Stripe SDK client with the selected key', () => {
 
   assert.equal(receivedKey, 'sk_test_sandbox');
   assert.deepEqual(client, { key: 'sk_test_sandbox' });
+});
+
+test('creates a live Stripe client without changing the global sandbox setting', () => {
+  let receivedKey;
+  const env = {
+    STRIPE_TEST_MODE: 'true',
+    STRIPE_TEST_SECRET_KEY: 'sk_test_sandbox',
+    STRIPE_SECRET_KEY: 'sk_live_production',
+  };
+
+  const client = createLiveStripeClient(env, (key) => {
+    receivedKey = key;
+    return { key };
+  });
+
+  assert.equal(receivedKey, 'sk_live_production');
+  assert.equal(env.STRIPE_TEST_MODE, 'true');
+  assert.deepEqual(client, { key: 'sk_live_production' });
 });
 
 test('loads platform and connected-account webhook secrets for the selected mode', () => {

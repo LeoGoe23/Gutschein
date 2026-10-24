@@ -28,6 +28,17 @@ function createAdminMock() {
                 const data = shopDocuments.get(documentId);
                 return { exists: Boolean(data), data: () => data };
               },
+              async update(fields) {
+                const data = shopDocuments.get(documentId);
+                if (!data) throw new Error('Demo-Shop nicht gefunden.');
+                if (fields['Checkout.Gutscheinarten']) {
+                  data.Checkout = { ...data.Checkout, Gutscheinarten: fields['Checkout.Gutscheinarten'] };
+                }
+                if (fields['Demo.services']) {
+                  data.Demo = { ...data.Demo, services: fields['Demo.services'] };
+                }
+                shopDocuments.set(documentId, data);
+              },
               async delete() { shopDocuments.delete(documentId); },
             };
           },
@@ -274,6 +285,53 @@ test('creates a checkout-compatible demo shop without sending a test voucher', a
   assert.equal(generatedPdfCount, 0);
 });
 
+test('stores one labeled service option as a standalone voucher instead of a single variant', async (context) => {
+  const body = validDemoBody();
+  body.services = [{
+    name: 'Massage',
+    variantName: '45 Minuten',
+    description: 'Massage zur Entspannung, 45 Minuten',
+    price: 45,
+    sourceUrl: 'https://studio.example/preise',
+  }];
+  const result = await postRoute(context, '/', body);
+
+  assert.equal(result.status, 201);
+  const voucher = shopDocuments.get(result.body.uid).Checkout.Gutscheinarten.demo_service_01;
+  assert.equal(voucher.name, 'Massage - 45 Minuten');
+  assert.equal(voucher.preis, '45.00');
+  assert.equal(voucher.beschreibung, 'Massage zur Entspannung');
+  assert.equal('varianten' in voucher, false);
+});
+
+test('groups Japanese Head Spa options but stores add-on packages as separate vouchers', async (context) => {
+  const body = validDemoBody();
+  body.services = [
+    { name: 'Japanese Head Spa', variantName: 'Comfort 60 Min', description: 'Kopfhautpflege.', price: 85, sourceUrl: 'https://studio.example/preise' },
+    { name: 'Japanese Head Spa', variantName: 'Deluxe 60 Min', description: 'Kopfhautpflege.', price: 94.5, sourceUrl: 'https://studio.example/preise' },
+    { name: 'Japanese Head Spa', variantName: 'Deluxe 2 Std', description: 'Kopfhautpflege.', price: 189, sourceUrl: 'https://studio.example/preise' },
+    { name: 'Japanese Head Spa', variantName: 'Premium 1,5 Std', description: 'Kopfhautpflege.', price: 119, sourceUrl: 'https://studio.example/preise' },
+    { name: 'Japanese Head Spa', variantName: 'Luxury 2 Std', description: 'Kopfhautpflege.', price: 149, sourceUrl: 'https://studio.example/preise' },
+    { name: 'Japanese Head Spa Comfort mit Wimpernlifting', description: 'Kombination mit Wimpernlifting.', price: 129, sourceUrl: 'https://studio.example/preise' },
+    { name: 'Japanese Head Spa Comfort + Rückenmassage - 30 Minuten', description: 'Kombination mit Rückenmassage.', price: 109, sourceUrl: 'https://studio.example/preise' },
+  ];
+  const result = await postRoute(context, '/', body);
+
+  assert.equal(result.status, 201);
+  const vouchers = shopDocuments.get(result.body.uid).Checkout.Gutscheinarten;
+  const headSpa = Object.values(vouchers).find((voucher) => voucher.name === 'Japanese Head Spa');
+  assert.deepEqual(headSpa.varianten.map(({ name, preis }) => [name, preis]), [
+    ['Comfort 60 Min', '85.00'],
+    ['Deluxe 60 Min', '94.50'],
+    ['Deluxe 2 Std', '189.00'],
+    ['Premium 1,5 Std', '119.00'],
+    ['Luxury 2 Std', '149.00'],
+  ]);
+  assert.equal(Object.values(vouchers).some((voucher) => voucher.name === 'Japanese Head Spa Comfort mit Wimpernlifting'), true);
+  assert.equal(Object.values(vouchers).some((voucher) => voucher.name === 'Japanese Head Spa Comfort + Rückenmassage - 30 Minuten'), true);
+  assert.equal(Object.values(vouchers).filter((voucher) => voucher.name === 'Japanese Head Spa').length, 1);
+});
+
 test('does not send a voucher during creation even if legacy email fields are supplied', async (context) => {
   failMail = true;
   const result = await postRoute(context, '/', validDemoBody());
@@ -349,8 +407,96 @@ test('lists only demo shops with checkout and source metadata', async (context) 
     website: 'https://studio.example',
     createdAt: '2026-10-20T10:00:00.000Z',
     serviceCount: 1,
+    priceTargets: [],
     checkoutUrl: 'https://gutscheinery.example/checkout/DEMO42',
   });
+});
+
+test('lists existing demo price targets and updates only confirmed demo prices', async (context) => {
+  shopDocuments.set('demo-shop', {
+    isDemo: true,
+    slug: 'DEMO42',
+    Checkout: {
+      Unternehmensname: 'Studio Nord',
+      Gutscheinarten: {
+        massage: {
+          typ: 'dienstleistung',
+          name: 'Massage',
+          preis: 0,
+          varianten: [{ name: '60 Minuten', preis: '55.00' }, { name: '90 Minuten', preis: '80.00' }],
+        },
+      },
+    },
+  });
+
+  const listing = await getRoute(context);
+  assert.deepEqual(listing.body.demos[0].priceTargets, [
+    { voucherId: 'massage', variantIndex: 0, name: 'Massage', variantName: '60 Minuten', price: 55 },
+    { voucherId: 'massage', variantIndex: 1, name: 'Massage', variantName: '90 Minuten', price: 80 },
+  ]);
+
+  const result = await postRoute(context, '/demo-shop/prices', {
+    updates: [{ voucherId: 'massage', variantIndex: 1, expectedPrice: 80, price: 85 }],
+  });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.updated, 1);
+  assert.equal(shopDocuments.get('demo-shop').Checkout.Gutscheinarten.massage.varianten[0].preis, '55.00');
+  assert.equal(shopDocuments.get('demo-shop').Checkout.Gutscheinarten.massage.varianten[1].preis, 85);
+});
+
+test('rejects price changes for regular shops and stale demo prices', async (context) => {
+  shopDocuments.set('regular-shop', {
+    isDemo: false,
+    Checkout: { Gutscheinarten: { massage: { typ: 'dienstleistung', name: 'Massage', preis: 55 } } },
+  });
+  shopDocuments.set('demo-shop', {
+    isDemo: true,
+    Checkout: { Gutscheinarten: { massage: { typ: 'dienstleistung', name: 'Massage', preis: 60 } } },
+  });
+
+  const regularResult = await postRoute(context, '/regular-shop/prices', {
+    updates: [{ voucherId: 'massage', variantIndex: null, expectedPrice: 55, price: 60 }],
+  });
+  const staleResult = await postRoute(context, '/demo-shop/prices', {
+    updates: [{ voucherId: 'massage', variantIndex: null, expectedPrice: 55, price: 60 }],
+  });
+
+  assert.equal(regularResult.status, 404);
+  assert.equal(staleResult.status, 409);
+  assert.equal(shopDocuments.get('demo-shop').Checkout.Gutscheinarten.massage.preis, 60);
+});
+
+test('replaces a demo service list while preserving its free-value voucher', async (context) => {
+  shopDocuments.set('demo-shop', {
+    isDemo: true,
+    slug: 'DEMO42',
+    Checkout: {
+      Unternehmensname: 'Studio Nord',
+      Gutscheinarten: {
+        frei_wert: { typ: 'frei', name: 'Freie Wertangabe', aktiv: true },
+        old_service: { typ: 'dienstleistung', name: 'Alte Leistung', preis: 45, aktiv: true },
+      },
+    },
+    Demo: { services: [{ name: 'Alte Leistung', price: 45 }] },
+  });
+
+  const result = await postRoute(context, '/demo-shop/replace-services', {
+    services: [
+      { name: 'Thai-Massage', variantName: '60 Minuten', description: 'Kurz', price: 55 },
+      { name: 'Thai-Massage', variantName: '90 Minuten', description: 'Lang', price: 80 },
+    ],
+  });
+
+  assert.equal(result.status, 200);
+  assert.equal(result.body.replaced, 2);
+  const shop = shopDocuments.get('demo-shop');
+  assert.deepEqual(shop.Checkout.Gutscheinarten.frei_wert, { typ: 'frei', name: 'Freie Wertangabe', aktiv: true });
+  assert.equal(shop.Checkout.Gutscheinarten.old_service, undefined);
+  assert.deepEqual(shop.Checkout.Gutscheinarten.service_0.varianten.map(({ name, preis }) => ({ name, preis })), [
+    { name: '60 Minuten', preis: 55 },
+    { name: '90 Minuten', preis: 80 },
+  ]);
+  assert.equal(shop.Demo.services.length, 2);
 });
 
 test('rejects offers sourced from another domain before creating a demo', async (context) => {

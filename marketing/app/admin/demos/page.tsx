@@ -10,6 +10,7 @@ import {
   CircularProgress,
   FormControlLabel,
   IconButton,
+  MenuItem,
   Paper,
   Stack,
   TextField,
@@ -23,6 +24,7 @@ import StorefrontIcon from '@mui/icons-material/Storefront';
 import ArrowBackIosNewIcon from '@mui/icons-material/ArrowBackIosNew';
 import ArrowForwardIosIcon from '@mui/icons-material/ArrowForwardIos';
 import { auth } from '../../firebase';
+import PriceListReview, { type PriceListReviewItem } from '../PriceListReview';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || 'https://gutschein-backend.fly.dev';
 
@@ -63,6 +65,7 @@ type DemoService = {
   description: string;
   price: number;
   sourceUrl: string;
+  priceWarning?: string;
   selected: boolean;
   manual?: boolean;
 };
@@ -89,7 +92,36 @@ type DemoListItem = {
   createdAt: string;
   serviceCount: number;
   checkoutUrl: string;
+  priceTargets: DemoPriceTarget[];
 };
+
+type DemoPriceTarget = {
+  voucherId: string;
+  variantIndex: number | null;
+  name: string;
+  variantName?: string;
+  price: number;
+};
+
+type DemoPriceOffer = { name: string; variantName?: string; description: string; price: number; sourceUrl: string; priceWarning?: string };
+type DemoPriceAnalysis = { website: string; services: DemoPriceOffer[]; scannedPages: Array<{ url: string; title: string; source: string }> };
+type DemoPriceProposal = { offer: DemoPriceOffer; targetKey: string };
+
+const euroFormatter = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' });
+
+function normalizePriceMatch(value: string) {
+  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('de-DE').replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+function demoPriceTargetKey(target: DemoPriceTarget) {
+  return `${target.voucherId}:${target.variantIndex === null ? 'single' : target.variantIndex}`;
+}
+
+function exactDemoPriceTarget(offer: DemoPriceOffer, targets: DemoPriceTarget[]) {
+  const offerName = normalizePriceMatch([offer.name, offer.variantName].filter(Boolean).join(' '));
+  const target = targets.find((item) => normalizePriceMatch([item.name, item.variantName].filter(Boolean).join(' ')) === offerName);
+  return target ? demoPriceTargetKey(target) : '';
+}
 
 function groupDemoServices(services: DemoService[]) {
   const groups = new Map<string, { name: string; entries: Array<{ service: DemoService; index: number }> }>();
@@ -114,6 +146,14 @@ export default function AdminDemosPage() {
   const [demoListLoading, setDemoListLoading] = useState(true);
   const [demoListError, setDemoListError] = useState('');
   const [demoListReload, setDemoListReload] = useState(0);
+  const [priceSyncDemoId, setPriceSyncDemoId] = useState('');
+  const [priceSyncUrl, setPriceSyncUrl] = useState('');
+  const [priceSyncAnalysis, setPriceSyncAnalysis] = useState<DemoPriceAnalysis | null>(null);
+  const [priceSyncProposals, setPriceSyncProposals] = useState<DemoPriceProposal[]>([]);
+  const [priceSyncLoading, setPriceSyncLoading] = useState(false);
+  const [priceSyncSaving, setPriceSyncSaving] = useState(false);
+  const [priceSyncError, setPriceSyncError] = useState('');
+  const [priceSyncSuccess, setPriceSyncSuccess] = useState('');
   const [analyzing, setAnalyzing] = useState(false);
   const [creating, setCreating] = useState(false);
   const [resending, setResending] = useState(false);
@@ -144,7 +184,9 @@ export default function AdminDemosPage() {
         });
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || 'Demo-Shops konnten nicht geladen werden.');
-        if (active) setDemoShops(Array.isArray(result.demos) ? result.demos : []);
+        if (active) setDemoShops(Array.isArray(result.demos)
+          ? result.demos.map((demo: DemoListItem) => ({ ...demo, priceTargets: Array.isArray(demo.priceTargets) ? demo.priceTargets : [] }))
+          : []);
       } catch (loadError) {
         if (active) setDemoListError(loadError instanceof Error ? loadError.message : 'Demo-Shops konnten nicht geladen werden.');
       } finally {
@@ -154,6 +196,135 @@ export default function AdminDemosPage() {
     void loadDemos();
     return () => { active = false; };
   }, [demoListReload]);
+
+  const openPriceSync = (demo: DemoListItem) => {
+    if (priceSyncDemoId === demo.uid) {
+      setPriceSyncDemoId('');
+      setPriceSyncAnalysis(null);
+      setPriceSyncProposals([]);
+      setPriceSyncError('');
+      return;
+    }
+    setPriceSyncDemoId(demo.uid);
+    setPriceSyncUrl(demo.website);
+    setPriceSyncAnalysis(null);
+    setPriceSyncProposals([]);
+    setPriceSyncError('');
+    setPriceSyncSuccess('');
+  };
+
+  const analyzeDemoPrices = async () => {
+    if (!priceSyncDemoId || !priceSyncUrl.trim()) {
+      setPriceSyncError('Bitte gib die Website des Demo-Shops ein.');
+      return;
+    }
+    setPriceSyncLoading(true);
+    setPriceSyncError('');
+    setPriceSyncSuccess('');
+    setPriceSyncAnalysis(null);
+    setPriceSyncProposals([]);
+    try {
+      const response = await fetch(`${API_BASE}/api/admin/gutscheine/analyze-prices`, {
+        method: 'POST',
+        headers: await getHeaders(),
+        body: JSON.stringify({ website: priceSyncUrl.trim() }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Seitenpreise konnten nicht analysiert werden.');
+      const analyzed = result as DemoPriceAnalysis;
+      const selectedDemo = demoShops.find((demo) => demo.uid === priceSyncDemoId);
+      const offers = Array.isArray(analyzed.services) ? analyzed.services : [];
+      const assigned = new Set<string>();
+      setPriceSyncAnalysis({
+        website: analyzed.website,
+        services: offers,
+        scannedPages: Array.isArray(analyzed.scannedPages) ? analyzed.scannedPages : [],
+      });
+      setPriceSyncProposals(offers.map((offer) => {
+        const matchedTarget = selectedDemo ? exactDemoPriceTarget(offer, selectedDemo.priceTargets) : '';
+        const targetKey = matchedTarget && !assigned.has(matchedTarget) ? matchedTarget : '';
+        if (targetKey) assigned.add(targetKey);
+        return { offer, targetKey };
+      }));
+    } catch (analysisError) {
+      setPriceSyncError(analysisError instanceof Error ? analysisError.message : 'Seitenpreise konnten nicht analysiert werden.');
+    } finally {
+      setPriceSyncLoading(false);
+    }
+  };
+
+  const applyDemoPriceProposals = async () => {
+    const demo = demoShops.find((item) => item.uid === priceSyncDemoId);
+    const selected = priceSyncProposals.filter((proposal) => proposal.targetKey);
+    if (!demo || !selected.length) {
+      setPriceSyncError('Ordne mindestens einen erkannten Preis einem bestehenden Demo-Gutschein zu.');
+      return;
+    }
+    if (new Set(selected.map((proposal) => proposal.targetKey)).size !== selected.length) {
+      setPriceSyncError('Ein Demo-Gutschein ist mehrfach zugeordnet. Bitte prüfe die Zuordnung.');
+      return;
+    }
+    if (!window.confirm(`${selected.length} Gutscheinpreis(e) für die Demo „${demo.companyName}“ übernehmen?`)) return;
+
+    setPriceSyncSaving(true);
+    setPriceSyncError('');
+    setPriceSyncSuccess('');
+    try {
+      const updates = selected.map((proposal) => {
+        const target = demo.priceTargets.find((item) => demoPriceTargetKey(item) === proposal.targetKey);
+        if (!target) throw new Error('Ein Demo-Gutschein wurde zwischenzeitlich geändert. Bitte aktualisiere die Liste.');
+        return {
+          voucherId: target.voucherId,
+          variantIndex: target.variantIndex,
+          expectedPrice: target.price,
+          price: proposal.offer.price,
+        };
+      });
+      const response = await fetch(`${API_BASE}/api/admin/demos/${encodeURIComponent(demo.uid)}/prices`, {
+        method: 'POST',
+        headers: await getHeaders(),
+        body: JSON.stringify({ updates }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Demo-Preise konnten nicht übernommen werden.');
+      setPriceSyncSuccess(`${result.updated || updates.length} Demo-Gutscheinpreis(e) wurden aktualisiert.`);
+      setPriceSyncAnalysis(null);
+      setPriceSyncProposals([]);
+      setDemoListReload((current) => current + 1);
+    } catch (applyError) {
+      setPriceSyncError(applyError instanceof Error ? applyError.message : 'Demo-Preise konnten nicht übernommen werden.');
+    } finally {
+      setPriceSyncSaving(false);
+    }
+  };
+
+  const replaceDemoServiceList = async () => {
+    const demo = demoShops.find((item) => item.uid === priceSyncDemoId);
+    const services = priceSyncAnalysis?.services || [];
+    if (!demo || !services.length) return;
+    if (!window.confirm(`Die bisherige Dienstleistungsliste der Demo „${demo.companyName}“ wird durch ${services.length} erkannte Preisoption(en) ersetzt. Freie Wertgutscheine bleiben erhalten. Fortfahren?`)) return;
+
+    setPriceSyncSaving(true);
+    setPriceSyncError('');
+    setPriceSyncSuccess('');
+    try {
+      const response = await fetch(`${API_BASE}/api/admin/demos/${encodeURIComponent(demo.uid)}/replace-services`, {
+        method: 'POST',
+        headers: await getHeaders(),
+        body: JSON.stringify({ services }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Demo-Dienstleistungsliste konnte nicht ersetzt werden.');
+      setPriceSyncSuccess(`Demo-Dienstleistungsliste ersetzt: ${result.replaced} Preisoption(en).`);
+      setPriceSyncAnalysis(null);
+      setPriceSyncProposals([]);
+      setDemoListReload((current) => current + 1);
+    } catch (replaceError) {
+      setPriceSyncError(replaceError instanceof Error ? replaceError.message : 'Demo-Dienstleistungsliste konnte nicht ersetzt werden.');
+    } finally {
+      setPriceSyncSaving(false);
+    }
+  };
 
   const handleAnalyze = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -351,6 +522,12 @@ export default function AdminDemosPage() {
     };
 
   const serviceGroups = analysis ? groupDemoServices(analysis.services) : [];
+  const priceSyncDemo = demoShops.find((demo) => demo.uid === priceSyncDemoId) || null;
+  const currentDemoPriceList: PriceListReviewItem[] = (priceSyncDemo?.priceTargets || []).map((target) => ({
+    name: target.name,
+    variantName: target.variantName,
+    price: target.price,
+  }));
 
   return (
     <Box sx={{ maxWidth: 920, mx: 'auto', p: { xs: 2, md: 4 } }}>
@@ -388,11 +565,97 @@ export default function AdminDemosPage() {
                 <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap' }}>
                   <Button component={Link} href={demo.checkoutUrl} target="_blank" rel="noreferrer" size="small">Checkout öffnen</Button>
                   <Button onClick={() => void copyDemoUrl(demo.checkoutUrl)} size="small">Link kopieren</Button>
+                  <Button onClick={() => openPriceSync(demo)} size="small" variant={priceSyncDemoId === demo.uid ? 'contained' : 'text'} disabled={priceSyncLoading || priceSyncSaving}>Preise abgleichen</Button>
                   <Button onClick={() => void deleteDemo(demo)} disabled={deleting} color="error" size="small" startIcon={<DeleteIcon />}>Löschen</Button>
                 </Stack>
               </Box>
             ))}
           </Stack>
+        )}
+        {priceSyncDemo && (
+          <Box component="section" aria-labelledby="demo-price-sync-heading" sx={{ mt: 2, p: { xs: 1.5, md: 2 }, bgcolor: '#f8fafc', border: '1px solid #dce2e8', borderRadius: 1 }}>
+            <Typography id="demo-price-sync-heading" component="h3" variant="subtitle1" sx={{ fontWeight: 700, mb: 0.5 }}>
+              Preise abgleichen · {priceSyncDemo.companyName}
+            </Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+              Gib die Homepage ein. Preislisten und passende Behandlungsseiten werden automatisch gesucht.
+            </Typography>
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.25}>
+              <TextField
+                label="Website / Homepage"
+                type="url"
+                value={priceSyncUrl}
+                onChange={(event) => setPriceSyncUrl(event.target.value)}
+                placeholder="https://beispiel.de"
+                fullWidth
+                size="small"
+                disabled={priceSyncLoading || priceSyncSaving}
+              />
+              <Button variant="outlined" onClick={() => void analyzeDemoPrices()} disabled={priceSyncLoading || priceSyncSaving || !priceSyncUrl.trim()} startIcon={priceSyncLoading ? <CircularProgress size={18} /> : <AutoAwesomeIcon />} sx={{ flexShrink: 0 }}>
+                {priceSyncLoading ? 'Analysiere …' : 'Website analysieren'}
+              </Button>
+            </Stack>
+            {!priceSyncDemo.priceTargets.length && <Alert severity="info" sx={{ mt: 1.5 }}>Für diesen Demo-Shop wurden keine Dienstleistungs-Gutscheine gefunden.</Alert>}
+            {priceSyncError && <Alert severity="error" sx={{ mt: 1.5 }}>{priceSyncError}</Alert>}
+            {priceSyncSuccess && <Alert severity="success" sx={{ mt: 1.5 }}>{priceSyncSuccess}</Alert>}
+            {priceSyncAnalysis && (
+              <Stack spacing={1.5} sx={{ mt: 2 }}>
+                <Typography variant="body2" sx={{ fontWeight: 650 }}>
+                  {priceSyncAnalysis.services.length} Preisoption(en) erkannt. Wähle je Zeile den Demo-Gutschein aus, dessen Preis geändert werden soll. „Nicht übernehmen“ lässt ihn unverändert.
+                </Typography>
+                {priceSyncAnalysis.services.length > 0 && <PriceListReview current={currentDemoPriceList} proposed={priceSyncAnalysis.services} />}
+                {priceSyncAnalysis.services.length === 0 ? (
+                  <Alert severity="info">Auf den geprüften Seiten wurden keine eindeutig bepreisten Angebote erkannt.</Alert>
+                ) : (
+                  <Stack spacing={1}>
+                    {priceSyncProposals.map((proposal, index) => {
+                      const target = priceSyncDemo.priceTargets.find((item) => demoPriceTargetKey(item) === proposal.targetKey);
+                      return (
+                        <Box key={`${proposal.offer.sourceUrl}-${index}`} sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'minmax(180px, 1fr) minmax(220px, 1.2fr) auto' }, gap: 1.25, alignItems: 'center', p: 1.25, bgcolor: '#fff', border: '1px solid #e0e5eb', borderRadius: 1 }}>
+                          <Box sx={{ minWidth: 0 }}>
+                            <Typography variant="body2" sx={{ fontWeight: 650 }}>{proposal.offer.name}{proposal.offer.variantName ? ` · ${proposal.offer.variantName}` : ''}</Typography>
+                            <Typography variant="caption" color="text.secondary">Seitenpreis: {euroFormatter.format(proposal.offer.price)}</Typography>
+                            {proposal.offer.priceWarning && <Typography variant="caption" color="warning.main" sx={{ display: 'block' }}>{proposal.offer.priceWarning}</Typography>}
+                          </Box>
+                          <TextField
+                            select
+                            size="small"
+                            label="Welcher Demo-Gutschein soll diesen Preis erhalten?"
+                            value={proposal.targetKey}
+                            onChange={(event) => setPriceSyncProposals((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, targetKey: event.target.value } : item))}
+                          >
+                            <MenuItem value="">Nicht übernehmen</MenuItem>
+                            {priceSyncDemo.priceTargets.map((item) => (
+                              <MenuItem key={demoPriceTargetKey(item)} value={demoPriceTargetKey(item)}>
+                                {item.name}{item.variantName ? ` · ${item.variantName}` : ''} · aktuell {euroFormatter.format(item.price)}
+                              </MenuItem>
+                            ))}
+                          </TextField>
+                          <Typography variant="body2" sx={{ whiteSpace: 'nowrap', fontWeight: 650 }}>
+                            {target ? `${euroFormatter.format(target.price)} → ${euroFormatter.format(proposal.offer.price)}` : 'Bitte Gutschein auswählen'}
+                          </Typography>
+                          {proposal.offer.sourceUrl && (
+                            <Typography component="a" href={proposal.offer.sourceUrl} target="_blank" rel="noreferrer" variant="caption" color="primary" sx={{ gridColumn: '1 / -1', overflowWrap: 'anywhere' }}>
+                              Quelle: {proposal.offer.sourceUrl}
+                            </Typography>
+                          )}
+                        </Box>
+                      );
+                    })}
+                  </Stack>
+                )}
+                {priceSyncAnalysis.scannedPages.length > 0 && (
+                  <Typography variant="caption" color="text.secondary">
+                    Geprüfte Seiten: {priceSyncAnalysis.scannedPages.map((page) => page.title || page.url).join(' · ')}
+                  </Typography>
+                )}
+                <Button variant="contained" onClick={() => void applyDemoPriceProposals()} disabled={priceSyncSaving || !priceSyncProposals.some((proposal) => proposal.targetKey)} startIcon={priceSyncSaving ? <CircularProgress size={18} /> : undefined} sx={{ alignSelf: { sm: 'flex-start' } }}>
+                  {priceSyncSaving ? 'Preise werden gespeichert …' : `Zugeordnete Preise übernehmen (${priceSyncProposals.filter((proposal) => proposal.targetKey).length})`}
+                </Button>
+                {priceSyncAnalysis.services.length > 0 && <Button variant="outlined" color="warning" onClick={() => void replaceDemoServiceList()} disabled={priceSyncSaving} sx={{ alignSelf: { sm: 'flex-start' } }}>Dienstleistungsliste ersetzen ({priceSyncAnalysis.services.length})</Button>}
+              </Stack>
+            )}
+          </Box>
         )}
       </Paper>
 
@@ -456,6 +719,7 @@ export default function AdminDemosPage() {
                             <Typography component="a" href={service.sourceUrl} target="_blank" rel="noreferrer" variant="caption" color="primary" sx={{ gridColumn: '1 / -1', overflowWrap: 'anywhere' }}>
                               Quelle: {service.sourceUrl}
                             </Typography>
+                            {service.priceWarning && <Alert severity="warning" sx={{ gridColumn: '1 / -1' }}>{service.priceWarning}</Alert>}
                           </Box>
                         ))}
                       </Stack>

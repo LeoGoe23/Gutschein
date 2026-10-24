@@ -5,6 +5,7 @@ const { requireAdmin } = require('../lib/requireAdmin');
 const demoSiteAnalyzer = require('../lib/demoSiteAnalyzer');
 const { resolveCheckoutPurchase } = require('../lib/resolveCheckoutPurchase');
 const defaultVoucherPdf = require('../lib/generateVoucherPdf');
+const { replaceServiceVoucherList } = require('../lib/replaceServiceVoucherList');
 
 const MAX_DEMO_IMAGE_BYTES = 5 * 1024 * 1024;
 
@@ -133,8 +134,12 @@ function groupDemoServices(services) {
   }
 
   return [...groups.values()].map((group, index) => {
-    const hasVariants = group.services.length > 1 || group.services.some((service) => service.variantName);
+    const hasVariants = group.services.length > 1;
     const firstService = group.services[0];
+    const singleVariantName = firstService.variantName && !['standard', 'normal', 'basis'].includes(firstService.variantName.toLocaleLowerCase('de'))
+      ? firstService.variantName
+      : '';
+    const voucherName = hasVariants || !singleVariantName ? group.name : `${group.name} - ${singleVariantName}`.slice(0, 100);
     const descriptionCounts = new Map();
     for (const service of group.services) {
       const description = stripServiceDuration(service.description);
@@ -144,7 +149,7 @@ function groupDemoServices(services) {
       .sort((left, right) => right[1] - left[1] || right[0].length - left[0].length)[0]?.[0] || firstService.description;
     return {
       id: group.id,
-      name: group.name,
+      name: voucherName,
       beschreibung: groupDescription,
       aktiv: true,
       reihenfolge: index + 1,
@@ -471,6 +476,28 @@ function createDemoRouter({
         const data = document.data();
         const companyName = data.Checkout?.Unternehmensname || data.Unternehmensdaten?.Unternehmensname || 'Demo-Shop';
         const slug = typeof data.slug === 'string' ? data.slug : '';
+        const voucherTypes = data.Checkout?.Gutscheinarten && typeof data.Checkout.Gutscheinarten === 'object'
+          ? data.Checkout.Gutscheinarten
+          : {};
+        const priceTargets = Object.entries(voucherTypes).flatMap(([voucherId, rawVoucher]) => {
+          if (!rawVoucher || typeof rawVoucher !== 'object' || rawVoucher.typ !== 'dienstleistung') return [];
+          const voucher = rawVoucher;
+          const voucherName = typeof voucher.name === 'string' ? voucher.name : '';
+          const variants = Array.isArray(voucher.varianten) ? voucher.varianten : [];
+          if (variants.length) {
+            return variants.map((rawVariant, variantIndex) => {
+              const variant = rawVariant && typeof rawVariant === 'object' ? rawVariant : {};
+              return {
+                voucherId,
+                variantIndex,
+                name: voucherName,
+                variantName: typeof variant.name === 'string' ? variant.name : '',
+                price: Number(variant.preis) || 0,
+              };
+            });
+          }
+          return [{ voucherId, variantIndex: null, name: voucherName, price: Number(voucher.preis) || 0 }];
+        });
         return {
           uid: document.id,
           slug,
@@ -478,6 +505,7 @@ function createDemoRouter({
           website: data.Demo?.sourceWebsite || data.Unternehmensdaten?.Website || '',
           createdAt: toIsoDate(data.Demo?.createdAt || data.createdAt),
           serviceCount: Array.isArray(data.Demo?.services) ? data.Demo.services.length : 0,
+          priceTargets,
           checkoutUrl: `${(process.env.PUBLIC_SITE_URL || 'https://gutscheinery.de').replace(/\/$/, '')}/checkout/${encodeURIComponent(slug)}`,
         };
       }).sort((left, right) => right.createdAt.localeCompare(left.createdAt));
@@ -486,6 +514,94 @@ function createDemoRouter({
     } catch (error) {
       console.error('Demo-Shops konnten nicht geladen werden:', error.message);
       return res.status(500).json({ error: 'Demo-Shops konnten nicht geladen werden.' });
+    }
+  });
+
+  router.post('/:demoId/prices', adminMiddleware, async (req, res) => {
+    const updates = req.body?.updates;
+    if (!Array.isArray(updates) || updates.length === 0 || updates.length > 40) {
+      return res.status(400).json({ error: 'Bitte gib mindestens einen und höchstens 40 Preisupdates an.' });
+    }
+
+    const seenTargets = new Set();
+    for (const update of updates) {
+      const price = Number(update?.price);
+      const priceInCents = Math.round(price * 100);
+      const expectedPrice = Number(update?.expectedPrice);
+      const expectedPriceInCents = Math.round(expectedPrice * 100);
+      if (typeof update?.voucherId !== 'string' || !update.voucherId ||
+          !(update.variantIndex === null || Number.isInteger(update.variantIndex) && update.variantIndex >= 0) ||
+          !Number.isFinite(price) || price <= 0 || price > 5000 || !Number.isSafeInteger(priceInCents) || Math.abs(price - priceInCents / 100) > 1e-8 ||
+          !Number.isFinite(expectedPrice) || expectedPrice < 0 || expectedPrice > 5000 || !Number.isSafeInteger(expectedPriceInCents) || Math.abs(expectedPrice - expectedPriceInCents / 100) > 1e-8) {
+        return res.status(400).json({ error: 'Ein Preisupdate enthält ungültige Gutschein- oder Preisangaben.' });
+      }
+      const targetKey = `${update.voucherId}:${update.variantIndex === null ? 'single' : update.variantIndex}`;
+      if (seenTargets.has(targetKey)) return res.status(400).json({ error: 'Ein Gutscheinpreis wurde mehrfach ausgewählt.' });
+      seenTargets.add(targetKey);
+    }
+
+    try {
+      const demoRef = adminProvider().firestore().collection('users').doc(req.params.demoId);
+      const snapshot = await demoRef.get();
+      if (!snapshot.exists || snapshot.data()?.isDemo !== true) {
+        return res.status(404).json({ error: 'Demo-Shop nicht gefunden.' });
+      }
+
+      const checkout = snapshot.data().Checkout || {};
+      const voucherTypes = checkout.Gutscheinarten && typeof checkout.Gutscheinarten === 'object'
+        ? { ...checkout.Gutscheinarten }
+        : {};
+      for (const update of updates) {
+        const voucher = voucherTypes[update.voucherId];
+        if (!voucher || voucher.typ !== 'dienstleistung') {
+          return res.status(409).json({ error: 'Ein zugeordneter Demo-Gutschein wurde geändert. Bitte aktualisiere die Liste.' });
+        }
+
+        if (update.variantIndex === null) {
+          const currentPrice = Number(voucher.preis) || 0;
+          if (currentPrice !== update.expectedPrice) {
+            return res.status(409).json({ error: 'Ein Demo-Gutscheinpreis wurde inzwischen geändert. Bitte analysiere die Seite erneut.' });
+          }
+          voucherTypes[update.voucherId] = { ...voucher, preis: update.price };
+          continue;
+        }
+
+        const variants = Array.isArray(voucher.varianten) ? [...voucher.varianten] : [];
+        const variant = variants[update.variantIndex];
+        if (!variant || typeof variant !== 'object' || Number(variant.preis) !== update.expectedPrice) {
+          return res.status(409).json({ error: 'Eine Demo-Variante wurde inzwischen geändert. Bitte analysiere die Seite erneut.' });
+        }
+        variants[update.variantIndex] = { ...variant, preis: update.price };
+        voucherTypes[update.voucherId] = { ...voucher, varianten: variants };
+      }
+
+      await demoRef.update({ 'Checkout.Gutscheinarten': voucherTypes });
+      return res.json({ updated: updates.length });
+    } catch (error) {
+      console.error('Demo-Gutscheinpreise konnten nicht aktualisiert werden:', error.message);
+      return res.status(500).json({ error: 'Demo-Gutscheinpreise konnten nicht aktualisiert werden.' });
+    }
+  });
+
+  router.post('/:demoId/replace-services', adminMiddleware, async (req, res) => {
+    try {
+      const demoRef = adminProvider().firestore().collection('users').doc(req.params.demoId);
+      const snapshot = await demoRef.get();
+      if (!snapshot.exists || snapshot.data()?.isDemo !== true) {
+        return res.status(404).json({ error: 'Demo-Shop nicht gefunden.' });
+      }
+
+      const shop = snapshot.data();
+      const replacement = replaceServiceVoucherList(shop.Checkout?.Gutscheinarten, req.body?.services);
+      await demoRef.update({
+        'Checkout.Gutscheinarten': replacement.voucherTypes,
+        'Demo.services': replacement.services,
+      });
+      return res.json({ replaced: replacement.services.length });
+    } catch (error) {
+      if (error.statusCode) return res.status(error.statusCode).json({ error: error.message });
+      console.error('Demo-Dienstleistungsliste konnte nicht ersetzt werden:', error.message);
+      return res.status(500).json({ error: 'Demo-Dienstleistungsliste konnte nicht ersetzt werden.' });
     }
   });
 

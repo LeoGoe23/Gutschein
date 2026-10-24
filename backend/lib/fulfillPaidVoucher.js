@@ -106,6 +106,7 @@ async function recordVoucherAndSales(firestore, paymentRef, reservation) {
   const globalRef = firestore.collection('admin_stats').doc('globalAdmin');
   const monthRef = globalRef.collection('Details').doc(reservation.month);
   const dayRef = monthRef.collection('Tage').doc(reservation.day);
+  const service = reservation.voucherKind === 'service' ? reservation.voucherTitle : undefined;
 
   return firestore.runTransaction(async (transaction) => {
     const refs = [paymentRef, voucherRef, linkRef, saleRef, shopRef, globalRef, monthRef, dayRef];
@@ -151,6 +152,7 @@ async function recordVoucherAndSales(firestore, paymentRef, reservation) {
         eingeloest: false,
         eingeloesetAm: null,
         paymentIntentId: reservation.paymentIntentId,
+        ...(service && { dienstleistung: service }),
       });
       transaction.update(shopRef, {
         'Einnahmen.gesamtUmsatz': increment(amount),
@@ -159,7 +161,6 @@ async function recordVoucherAndSales(firestore, paymentRef, reservation) {
         [`Einnahmen.monatlich.${reservation.month}.anzahlVerkäufe`]: increment(1),
       });
 
-      const service = reservation.voucherKind === 'service' ? reservation.voucherTitle : undefined;
       const lastVoucher = {
         gutscheinCode: reservation.voucherCode,
         betrag: amount,

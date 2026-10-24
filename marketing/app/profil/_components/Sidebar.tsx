@@ -5,6 +5,7 @@ import LocalActivityIcon from '@mui/icons-material/LocalActivity';
 import MonetizationOnIcon from '@mui/icons-material/MonetizationOn';
 import SettingsIcon from '@mui/icons-material/Settings';
 import DesignServicesIcon from '@mui/icons-material/DesignServices';
+import VisibilityIcon from '@mui/icons-material/Visibility';
 import MenuIcon from '@mui/icons-material/Menu';
 import CloseIcon from '@mui/icons-material/Close';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -62,9 +63,13 @@ export default function Sidebar() {
   }, [isAdmin, isDevMode, authUserId]);
 
   const searchString = useMemo(() => searchParams.toString(), [searchParams]);
+  const isDemoFlow = pathname === '/profil/demo' || searchParams.get('demoMode') === '1';
 
   const navigateWithSearch = (path: string) => {
-    router.push(searchString ? `${path}?${searchString}` : path);
+    const params = new URLSearchParams(searchString);
+    if (path === '/profil/demo' || isDemoFlow) params.set('demoMode', '1');
+    const nextSearch = params.toString();
+    router.push(nextSearch ? `${path}?${nextSearch}` : path);
     setMobileOpen(false);
   };
 
@@ -89,11 +94,16 @@ export default function Sidebar() {
     }
   }, [pathname, searchString, router]);
 
-  const navItems = [
+  const demoNavItem = { path: '/profil/demo', label: 'Demo', icon: <VisibilityIcon sx={{ fontSize: '1.9rem' }} /> };
+  const profileNavItems = [
     { path: '/profil/einnahmen', label: 'Einnahmen', icon: <MonetizationOnIcon sx={{ fontSize: '1.9rem' }} /> },
     { path: '/profil/gutscheine', label: 'Meine Gutscheine', icon: <LocalActivityIcon sx={{ fontSize: '1.9rem' }} /> },
     { path: '/profil/selbstdesign', label: 'Design', icon: <DesignServicesIcon sx={{ fontSize: '1.9rem' }} /> },
     { path: '/profil/einstellungen', label: 'Einstellungen', icon: <SettingsIcon sx={{ fontSize: '1.9rem' }} /> },
+  ];
+  const navItems = [
+    demoNavItem,
+    ...profileNavItems.filter(item => !isDemoFlow || item.path !== '/profil/einnahmen'),
   ];
 
   const navContent = (
@@ -101,6 +111,8 @@ export default function Sidebar() {
       sx={{
         width: '100%',
         height: '100%',
+        boxSizing: 'border-box',
+        overflowY: 'auto',
         backgroundColor: '#111827',
         color: '#fff',
         display: 'flex',
@@ -147,6 +159,18 @@ export default function Sidebar() {
           </ListItem>
         ))}
       </List>
+
+      {isDemoFlow && (
+        <Button
+          fullWidth
+          variant="outlined"
+          size="small"
+          onClick={() => router.push('/profil/einnahmen')}
+          sx={{ mt: 2, color: '#e2e8f0', borderColor: '#475569', textTransform: 'none' }}
+        >
+          Demo-Modus beenden
+        </Button>
+      )}
 
       {isDevMode && isAdmin && (
         <Box sx={{ width: '100%', mt: 'auto', pt: 2 }}>

@@ -9,6 +9,7 @@ const adminRoute = require("./routes/admin");
 const demoAdminRoute = require("./routes/demos");
 const demoCheckoutRoute = demoAdminRoute.createDemoCheckoutRouter();
 const paymentWebhook = require('./routes/paymentWebhook');
+const stripeFeesRoute = require('./routes/stripeFees');
 
 const app = express();
 
@@ -22,6 +23,7 @@ app.use(express.urlencoded({ limit: '100mb', extended: true }));
 
 app.use("/api/gutscheine", gutscheineRoute);
 app.use("/api/zahlung", zahlungRoute);
+app.use("/api/stripe-fees", stripeFeesRoute);
 app.use("/api/stripeconnect", stripeconnect);
 app.use("/api/admin", adminRoute);
 app.use("/api/admin/demos", demoAdminRoute);

@@ -23,6 +23,10 @@ function createStripeClient(env = process.env, stripeFactory = require('stripe')
   return stripeFactory(secretKey);
 }
 
+function createLiveStripeClient(env = process.env, stripeFactory = require('stripe')) {
+  return createStripeClient({ ...env, STRIPE_TEST_MODE: 'false' }, stripeFactory);
+}
+
 function getStripeWebhookSecrets(env = process.env) {
   const { testMode } = getStripeConfig(env);
   const secrets = testMode
@@ -39,4 +43,4 @@ function getStripeWebhookSecret(env = process.env) {
   return getStripeWebhookSecrets(env)[0];
 }
 
-module.exports = { createStripeClient, getStripeConfig, getStripeWebhookSecret, getStripeWebhookSecrets };
+module.exports = { createLiveStripeClient, createStripeClient, getStripeConfig, getStripeWebhookSecret, getStripeWebhookSecrets };

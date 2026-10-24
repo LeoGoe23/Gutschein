@@ -5,15 +5,19 @@ import {
   Alert, Box, Button, Chip, CircularProgress, Paper, Stack, TextField, Typography,
 } from '@mui/material';
 import DownloadIcon from '@mui/icons-material/Download';
+import QrCodeIcon from '@mui/icons-material/QrCode';
+import DeleteIcon from '@mui/icons-material/Delete';
 import { doc, getDoc, updateDoc } from 'firebase/firestore';
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
+import QRCode from 'qrcode';
 import { db, storage } from '../../../../firebase';
 import { generateGutscheinPDF } from '../../../../checkout/lib/generateGutscheinPDF';
 
 const PDF_WIDTH = 595;
 const PDF_HEIGHT = 842;
 
-type DesignTextConfig = { y: number; size: number; width: number; color: string };
+type DesignTextConfig = { x: number; y: number; size: number; width: number; color: string };
+type DesignQrConfig = { x: number; y: number; size: number };
 type CheckoutData = {
   unternehmensname: string;
   website: string;
@@ -53,9 +57,12 @@ export default function GutscheinDesignAdminPage({ params }: { params: Promise<{
   const [designFile, setDesignFile] = useState<File | null>(null);
   const [previewURL, setPreviewURL] = useState('');
   const [slug, setSlug] = useState('');
-  const [amountConfig, setAmountConfig] = useState<DesignTextConfig>({ y: 200, size: 32, width: 80, color: '#000000' });
-  const [codeConfig, setCodeConfig] = useState<DesignTextConfig>({ y: 250, size: 24, width: 70, color: '#000000' });
-  const [dragging, setDragging] = useState<'amount' | 'code' | null>(null);
+  const [amountConfig, setAmountConfig] = useState<DesignTextConfig>({ x: PDF_WIDTH / 2, y: 200, size: 32, width: 80, color: '#000000' });
+  const [codeConfig, setCodeConfig] = useState<DesignTextConfig>({ x: PDF_WIDTH / 2, y: 250, size: 24, width: 70, color: '#000000' });
+  const [qrConfig, setQrConfig] = useState<DesignQrConfig | null>(null);
+  const [qrPreviewURL, setQrPreviewURL] = useState('');
+  const [dragging, setDragging] = useState<'amount' | 'code' | 'qr' | null>(null);
+  const [dragOffsetX, setDragOffsetX] = useState(0);
   const [dragOffsetY, setDragOffsetY] = useState(0);
   const previewRef = useRef<HTMLDivElement | null>(null);
   const previewObjectURLRef = useRef<string | null>(null);
@@ -94,17 +101,23 @@ export default function GutscheinDesignAdminPage({ params }: { params: Promise<{
         setPreviewURL(checkoutData.GutscheinDesignURL || '');
         setSlug(data.slug || shopId);
         setAmountConfig({
+          x: Number.isFinite(Number(checkoutData.DesignConfig?.betrag?.x)) ? Number(checkoutData.DesignConfig.betrag.x) : PDF_WIDTH / 2,
           y: checkoutData.DesignConfig?.betrag?.y || 200,
           size: checkoutData.DesignConfig?.betrag?.size || 32,
           width: checkoutData.DesignConfig?.betrag?.width || 80,
           color: checkoutData.DesignConfig?.betrag?.color || '#000000',
         });
         setCodeConfig({
+          x: Number.isFinite(Number(checkoutData.DesignConfig?.code?.x)) ? Number(checkoutData.DesignConfig.code.x) : PDF_WIDTH / 2,
           y: checkoutData.DesignConfig?.code?.y || 250,
           size: checkoutData.DesignConfig?.code?.size || 24,
           width: checkoutData.DesignConfig?.code?.width || 70,
           color: checkoutData.DesignConfig?.code?.color || '#000000',
         });
+        const savedQr = checkoutData.DesignConfig?.qr;
+        setQrConfig(savedQr && Number.isFinite(Number(savedQr.x)) && Number.isFinite(Number(savedQr.y)) && Number(savedQr.size) > 0
+          ? { x: Number(savedQr.x), y: Number(savedQr.y), size: Number(savedQr.size) }
+          : null);
       } catch (loadError) {
         console.error('Fehler beim Laden des Gutschein-Designs:', loadError);
         if (active) setError('Design konnte nicht geladen werden.');
@@ -118,6 +131,14 @@ export default function GutscheinDesignAdminPage({ params }: { params: Promise<{
 
   useEffect(() => () => {
     if (previewObjectURLRef.current) URL.revokeObjectURL(previewObjectURLRef.current);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    void QRCode.toDataURL('GS-XXXX-XXXX', { errorCorrectionLevel: 'M', margin: 1, width: 512 })
+      .then((dataURL) => { if (active) setQrPreviewURL(dataURL); })
+      .catch((qrError: unknown) => console.error('QR-Code-Vorschau konnte nicht erstellt werden:', qrError));
+    return () => { active = false; };
   }, []);
 
   const handleDesignFileChange = (file?: File) => {
@@ -134,13 +155,40 @@ export default function GutscheinDesignAdminPage({ params }: { params: Promise<{
     setError('');
   };
 
-  const handleMouseMove = (event: React.MouseEvent<HTMLDivElement>) => {
+  const startDragging = (event: React.PointerEvent<HTMLElement>, target: 'amount' | 'code' | 'qr') => {
+    const previewBounds = previewRef.current?.getBoundingClientRect();
+    if (!previewBounds) return;
+    const elementBounds = event.currentTarget.getBoundingClientRect();
+    const scaleX = PDF_WIDTH / previewBounds.width;
+    const scaleY = PDF_HEIGHT / previewBounds.height;
+    const anchorX = target === 'qr' ? elementBounds.left : elementBounds.left + elementBounds.width / 2;
+    setDragOffsetX((event.clientX - anchorX) * scaleX);
+    setDragOffsetY((event.clientY - elementBounds.top) * scaleY);
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setDragging(target);
+  };
+
+  const handlePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!dragging || !previewRef.current) return;
     const bounds = previewRef.current.getBoundingClientRect();
-    const scale = bounds.height ? PDF_HEIGHT / bounds.height : 1;
-    const y = Math.max(0, Math.min((event.clientY - bounds.top) * scale - dragOffsetY, PDF_HEIGHT - 50));
-    if (dragging === 'amount') setAmountConfig((current) => ({ ...current, y }));
-    else setCodeConfig((current) => ({ ...current, y }));
+    const scaleX = bounds.width ? PDF_WIDTH / bounds.width : 1;
+    const scaleY = bounds.height ? PDF_HEIGHT / bounds.height : 1;
+    const pointerX = (event.clientX - bounds.left) * scaleX - dragOffsetX;
+    const pointerY = (event.clientY - bounds.top) * scaleY - dragOffsetY;
+    if (dragging === 'qr') {
+      setQrConfig((current) => current ? ({
+        ...current,
+        x: Math.max(0, Math.min(pointerX, PDF_WIDTH - current.size)),
+        y: Math.max(0, Math.min(pointerY, PDF_HEIGHT - current.size)),
+      }) : current);
+      return;
+    }
+    const elementWidth = event.currentTarget.querySelector(`[data-drag-target="${dragging}"]`)?.getBoundingClientRect().width || 0;
+    const halfWidth = elementWidth * scaleX / 2;
+    const x = Math.max(halfWidth, Math.min(pointerX, PDF_WIDTH - halfWidth));
+    const y = Math.max(0, Math.min(pointerY, PDF_HEIGHT - 50));
+    if (dragging === 'amount') setAmountConfig((current) => ({ ...current, x, y }));
+    else setCodeConfig((current) => ({ ...current, x, y }));
   };
 
   const handleSave = async () => {
@@ -161,8 +209,9 @@ export default function GutscheinDesignAdminPage({ params }: { params: Promise<{
       await updateDoc(doc(db, 'users', shopId), {
         'Checkout.GutscheinDesignURL': imageURL || null,
         'Checkout.DesignConfig': {
-          betrag: { x: PDF_WIDTH / 2, y: amountConfig.y, size: amountConfig.size, width: amountConfig.width, color: amountConfig.color },
-          code: { x: PDF_WIDTH / 2, y: codeConfig.y, size: codeConfig.size, width: codeConfig.width, color: codeConfig.color },
+          betrag: amountConfig,
+          code: codeConfig,
+          ...(qrConfig && { qr: qrConfig }),
         },
       });
       setDesignURL(imageURL);
@@ -189,8 +238,9 @@ export default function GutscheinDesignAdminPage({ params }: { params: Promise<{
         bildURL: checkout.bildURL,
         gutscheinDesignURL: previewURL,
         designConfig: {
-          betrag: { x: PDF_WIDTH / 2, y: amountConfig.y, size: amountConfig.size, width: amountConfig.width, color: amountConfig.color },
-          code: { x: PDF_WIDTH / 2, y: codeConfig.y, size: codeConfig.size, width: codeConfig.width, color: codeConfig.color },
+          betrag: amountConfig,
+          code: codeConfig,
+          ...(qrConfig && { qr: qrConfig }),
         },
       });
       const objectURL = URL.createObjectURL(blob);
@@ -236,6 +286,8 @@ export default function GutscheinDesignAdminPage({ params }: { params: Promise<{
               </Button>
               {designFile && <Typography variant="caption" sx={{ display: 'block', mb: 1 }}>{designFile.name}</Typography>}
               <Button startIcon={<DownloadIcon />} onClick={() => void downloadPreviewPDF()} disabled={!previewURL || !checkout} fullWidth variant="outlined">PDF-Vorschau laden</Button>
+              <Button startIcon={<QrCodeIcon />} onClick={() => setQrConfig({ x: 40, y: 40, size: 100 })} disabled={!previewURL || Boolean(qrConfig)} fullWidth variant="outlined" sx={{ mt: 1 }}>QR-Code hinzufügen</Button>
+              {qrConfig && <Button startIcon={<DeleteIcon />} onClick={() => setQrConfig(null)} fullWidth color="error" variant="text">QR-Code entfernen</Button>}
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>PNG, JPEG oder WebP</Typography>
             </Box>
 
@@ -245,19 +297,23 @@ export default function GutscheinDesignAdminPage({ params }: { params: Promise<{
                 <TextField label="Code-Größe (px)" type="number" value={codeConfig.size} onChange={(event) => setCodeConfig((current) => ({ ...current, size: Number(event.target.value) || 8 }))} slotProps={{ htmlInput: { min: 8, max: 72 } }} />
                 <TextField label="Betrag-Farbe" type="color" value={amountConfig.color} onChange={(event) => setAmountConfig((current) => ({ ...current, color: event.target.value }))} />
                 <TextField label="Code-Farbe" type="color" value={codeConfig.color} onChange={(event) => setCodeConfig((current) => ({ ...current, color: event.target.value }))} />
+                <TextField label="QR-Größe (px)" type="number" value={qrConfig?.size ?? 100} disabled={!qrConfig} onChange={(event) => setQrConfig((current) => current ? ({ ...current, size: Math.min(240, Math.max(48, Number(event.target.value) || 100)) }) : current)} slotProps={{ htmlInput: { min: 48, max: 240 } }} />
               </Stack>
 
-              <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>Betrag und Code ziehen, um ihre vertikale Position zu ändern.</Typography>
-              <Box ref={previewRef} onMouseMove={handleMouseMove} onMouseUp={() => setDragging(null)} onMouseLeave={() => setDragging(null)} sx={{ position: 'relative', width: '100%', maxWidth: PDF_WIDTH, aspectRatio: `${PDF_WIDTH} / ${PDF_HEIGHT}`, mx: 'auto', overflow: 'hidden', border: previewURL ? 'none' : '2px dashed #bbb', bgcolor: '#f0f0f0' }}>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>Texte und QR-Code an die gewünschte Stelle ziehen.</Typography>
+              <Box ref={previewRef} onPointerMove={handlePointerMove} onPointerUp={() => setDragging(null)} onPointerCancel={() => setDragging(null)} sx={{ position: 'relative', width: '100%', maxWidth: PDF_WIDTH, aspectRatio: `${PDF_WIDTH} / ${PDF_HEIGHT}`, mx: 'auto', overflow: 'hidden', border: previewURL ? 'none' : '2px dashed #bbb', bgcolor: '#f0f0f0' }}>
                 {previewURL ? <Box component="img" src={previewURL} alt="Gutschein-Design" sx={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} /> : <Typography sx={{ m: 'auto', color: '#888' }}>Laden Sie ein Designbild hoch.</Typography>}
                 {previewURL && (
                   <>
-                    <Box onMouseDown={(event) => { event.preventDefault(); const bounds = event.currentTarget.getBoundingClientRect(); setDragOffsetY((event.clientY - bounds.top) * (PDF_HEIGHT / bounds.height)); setDragging('amount'); }} sx={{ position: 'absolute', left: '50%', top: `${(amountConfig.y / PDF_HEIGHT) * 100}%`, transform: 'translateX(-50%)', zIndex: 2, border: '1px dashed #d32f2f', bgcolor: 'rgba(255,255,255,.8)', maxWidth: `${amountConfig.width}%`, textAlign: 'center', cursor: 'grab', color: amountConfig.color, fontSize: `clamp(12px, ${(amountConfig.size / PDF_WIDTH) * 100}cqw, ${amountConfig.size}px)`, fontWeight: 700, px: 1, py: 0.5 }}>
+                    <Box data-drag-target="amount" onPointerDown={(event) => { event.preventDefault(); startDragging(event, 'amount'); }} sx={{ position: 'absolute', left: `${(amountConfig.x / PDF_WIDTH) * 100}%`, top: `${(amountConfig.y / PDF_HEIGHT) * 100}%`, transform: 'translateX(-50%)', zIndex: 2, border: '1px dashed #d32f2f', bgcolor: 'rgba(255,255,255,.8)', maxWidth: `${amountConfig.width}%`, textAlign: 'center', cursor: 'grab', touchAction: 'none', userSelect: 'none', color: amountConfig.color, fontSize: `clamp(12px, ${(amountConfig.size / PDF_WIDTH) * 100}cqw, ${amountConfig.size}px)`, fontWeight: 700, px: 1, py: 0.5 }}>
                       {formatTextForDisplay('Klassische TouchLife® Massage 60 min.')}
                     </Box>
-                    <Box onMouseDown={(event) => { event.preventDefault(); const bounds = event.currentTarget.getBoundingClientRect(); setDragOffsetY((event.clientY - bounds.top) * (PDF_HEIGHT / bounds.height)); setDragging('code'); }} sx={{ position: 'absolute', left: '50%', top: `${(codeConfig.y / PDF_HEIGHT) * 100}%`, transform: 'translateX(-50%)', zIndex: 3, border: '1px dashed #1976d2', bgcolor: 'rgba(255,255,255,.8)', maxWidth: `${codeConfig.width}%`, textAlign: 'center', cursor: 'grab', color: codeConfig.color, fontFamily: 'monospace', fontSize: `clamp(10px, ${(codeConfig.size / PDF_WIDTH) * 100}cqw, ${codeConfig.size}px)`, fontWeight: 700, px: 1, py: 0.5, whiteSpace: 'nowrap' }}>
+                    <Box data-drag-target="code" onPointerDown={(event) => { event.preventDefault(); startDragging(event, 'code'); }} sx={{ position: 'absolute', left: `${(codeConfig.x / PDF_WIDTH) * 100}%`, top: `${(codeConfig.y / PDF_HEIGHT) * 100}%`, transform: 'translateX(-50%)', zIndex: 3, border: '1px dashed #1976d2', bgcolor: 'rgba(255,255,255,.8)', maxWidth: `${codeConfig.width}%`, textAlign: 'center', cursor: 'grab', touchAction: 'none', userSelect: 'none', color: codeConfig.color, fontFamily: 'monospace', fontSize: `clamp(10px, ${(codeConfig.size / PDF_WIDTH) * 100}cqw, ${codeConfig.size}px)`, fontWeight: 700, px: 1, py: 0.5, whiteSpace: 'nowrap' }}>
                       GS-XXXX-XXXX
                     </Box>
+                    {qrConfig && qrPreviewURL && <Box onPointerDown={(event) => { event.preventDefault(); startDragging(event, 'qr'); }} sx={{ position: 'absolute', left: `${(qrConfig.x / PDF_WIDTH) * 100}%`, top: `${(qrConfig.y / PDF_HEIGHT) * 100}%`, width: `${(qrConfig.size / PDF_WIDTH) * 100}%`, aspectRatio: '1', zIndex: 4, border: '1px dashed #2e7d32', bgcolor: '#fff', cursor: 'grab', touchAction: 'none', userSelect: 'none' }}>
+                      <Box component="img" src={qrPreviewURL} alt="QR-Code Gutscheincode" draggable={false} sx={{ display: 'block', width: '100%', height: '100%' }} />
+                    </Box>}
                   </>
                 )}
               </Box>

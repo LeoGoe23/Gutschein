@@ -1,5 +1,6 @@
 import html2canvas from 'html2canvas';
 import jsPDF from 'jspdf';
+import QRCode from 'qrcode';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || (
   process.env.NODE_ENV === 'development' ? 'http://localhost:8080' : 'https://gutschein-backend.fly.dev'
@@ -19,6 +20,7 @@ export interface GutscheinPDFData {
   designConfig?: {
     betrag: { x: number; y: number; size: number; width?: number; color?: string };
     code: { x: number; y: number; size: number; width?: number; color?: string };
+    qr?: { x: number; y: number; size: number };
   };
   isDemoMode?: boolean;
 }
@@ -60,6 +62,13 @@ export async function generateGutscheinPDF(data: GutscheinPDFData): Promise<Blob
   pdfContent.style.cssText = 'width:595px;height:842px;position:absolute;top:-9999px;left:-9999px;background:white;font-family:Arial,sans-serif;box-sizing:border-box;';
 
   if (data.gutscheinDesignURL && data.designConfig) {
+    const qrConfig = data.designConfig.qr;
+    const qrSize = qrConfig ? Math.min(240, Math.max(48, qrConfig.size)) : 0;
+    const qrX = qrConfig ? Math.max(0, Math.min(qrConfig.x, A4_WIDTH_PX - qrSize)) : 0;
+    const qrY = qrConfig ? Math.max(0, Math.min(qrConfig.y, A4_HEIGHT_PX - qrSize)) : 0;
+    const qrDataURL = qrConfig
+      ? await QRCode.toDataURL(data.gutscheinCode, { errorCorrectionLevel: 'M', margin: 1, width: 512 })
+      : '';
     let safeImageUrl = data.gutscheinDesignURL;
     try {
       safeImageUrl = await imageToBase64(data.gutscheinDesignURL);
@@ -69,14 +78,17 @@ export async function generateGutscheinPDF(data: GutscheinPDFData): Promise<Blob
 
     const amountColor = data.designConfig.betrag.color || '#000000';
     const codeColor = data.designConfig.code.color || '#000000';
+  const amountX = data.designConfig.betrag.x ?? A4_WIDTH_PX / 2;
+  const codeX = data.designConfig.code.x ?? A4_WIDTH_PX / 2;
     const displayAmount = data.dienstleistung ? data.dienstleistung.shortDesc : `€ ${data.betrag}`;
 
     pdfContent.innerHTML = `
       <div id="design-preview" style="width:595px;height:842px;position:relative;background-color:#fff;overflow:hidden;box-sizing:border-box;border:none;box-shadow:none;border-radius:0">
         <img src="${safeImageUrl}" alt="Gutschein Design" style="position:absolute;top:0;left:0;width:100%;height:100%;object-fit:cover;z-index:1" />
         <div style="position:absolute;top:0;left:0;width:100%;height:100%;z-index:2">
-          <div style="position:absolute;left:50%;top:${data.designConfig.betrag.y}px;transform:translateX(-50%);font-size:${data.designConfig.betrag.size}px;color:${amountColor};font-weight:bold;font-family:Arial,sans-serif;text-align:center;line-height:1.1;white-space:pre-line;max-width:${data.designConfig.betrag.width || 80}%;padding:4px 8px">${displayAmount}</div>
-          <div style="position:absolute;left:50%;top:${data.designConfig.code.y}px;transform:translateX(-50%);font-size:${data.designConfig.code.size}px;color:${codeColor};font-weight:bold;font-family:'Courier New',monospace;text-align:center;white-space:nowrap;min-width:150px">${data.gutscheinCode}</div>
+          <div style="position:absolute;left:${amountX}px;top:${data.designConfig.betrag.y}px;transform:translateX(-50%);font-size:${data.designConfig.betrag.size}px;color:${amountColor};font-weight:bold;font-family:Arial,sans-serif;text-align:center;line-height:1.1;white-space:pre-line;max-width:${data.designConfig.betrag.width || 80}%;padding:4px 8px">${displayAmount}</div>
+          <div style="position:absolute;left:${codeX}px;top:${data.designConfig.code.y}px;transform:translateX(-50%);font-size:${data.designConfig.code.size}px;color:${codeColor};font-weight:bold;font-family:'Courier New',monospace;text-align:center;white-space:nowrap;min-width:150px">${data.gutscheinCode}</div>
+          ${qrDataURL ? `<img src="${qrDataURL}" alt="QR-Code Gutscheincode" style="position:absolute;left:${qrX}px;top:${qrY}px;width:${qrSize}px;height:${qrSize}px" />` : ''}
         </div>
       </div>`;
   } else {

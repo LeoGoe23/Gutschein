@@ -1,4 +1,5 @@
 const PDFDocument = require('pdfkit');
+const QRCode = require('qrcode');
 const { fetchFirebaseImageAsDataUrl } = require('./firebaseImageProxy');
 
 const PAGE_WIDTH = 595;
@@ -62,15 +63,17 @@ async function generateVoucherPdf({ shopData, purchase, voucherCode, issuedAt = 
 
   const amountConfig = designConfig.betrag || {};
   const codeConfig = designConfig.code || {};
+  const amountX = Number.isFinite(Number(amountConfig.x)) ? Number(amountConfig.x) : PAGE_WIDTH / 2;
+  const codeX = Number.isFinite(Number(codeConfig.x)) ? Number(codeConfig.x) : PAGE_WIDTH / 2;
   if (background && designUrl && (amountConfig.y !== undefined || codeConfig.y !== undefined)) {
     const amountY = Number.isFinite(Number(amountConfig.y)) ? Number(amountConfig.y) : 390;
     const codeY = Number.isFinite(Number(codeConfig.y)) ? Number(codeConfig.y) : 700;
     doc.fillColor(safeColor(amountConfig.color)).font('Helvetica-Bold')
       .fontSize(Math.min(72, Math.max(10, Number(amountConfig.size) || 28)))
-      .text(amountLabel, 20, amountY, { width: PAGE_WIDTH - 40, align: 'center' });
+      .text(amountLabel, amountX - (PAGE_WIDTH - 40) / 2, amountY, { width: PAGE_WIDTH - 40, align: 'center' });
     doc.fillColor(safeColor(codeConfig.color)).font('Courier-Bold')
       .fontSize(Math.min(48, Math.max(10, Number(codeConfig.size) || 18)))
-      .text(voucherCode, 20, codeY, { width: PAGE_WIDTH - 40, align: 'center' });
+      .text(voucherCode, codeX - (PAGE_WIDTH - 40) / 2, codeY, { width: PAGE_WIDTH - 40, align: 'center' });
   } else {
     doc.fillColor('#1976d2').font('Courier-Bold').fontSize(18)
       .text(voucherCode, 50, 500, { width: PAGE_WIDTH - 100, align: 'center' });
@@ -86,11 +89,29 @@ async function generateVoucherPdf({ shopData, purchase, voucherCode, issuedAt = 
   if (background && designUrl) {
     if (amountConfig.y === undefined) {
       doc.fillColor('#111827').font('Helvetica-Bold').fontSize(28)
-        .text(amountLabel, 20, 390, { width: PAGE_WIDTH - 40, align: 'center' });
+        .text(amountLabel, amountX - (PAGE_WIDTH - 40) / 2, 390, { width: PAGE_WIDTH - 40, align: 'center' });
     }
     if (codeConfig.y === undefined) {
       doc.fillColor('#111827').font('Courier-Bold').fontSize(18)
-        .text(voucherCode, 20, 700, { width: PAGE_WIDTH - 40, align: 'center' });
+        .text(voucherCode, codeX - (PAGE_WIDTH - 40) / 2, 700, { width: PAGE_WIDTH - 40, align: 'center' });
+    }
+  }
+
+  const qrConfig = designConfig.qr;
+  if (qrConfig && Number.isFinite(Number(qrConfig.x)) && Number.isFinite(Number(qrConfig.y)) && Number(qrConfig.size) > 0) {
+    const qrSize = Math.min(240, Math.max(48, Number(qrConfig.size)));
+    const qrX = Math.max(0, Math.min(Number(qrConfig.x), PAGE_WIDTH - qrSize));
+    const qrY = Math.max(0, Math.min(Number(qrConfig.y), PAGE_HEIGHT - qrSize));
+    try {
+      const qrBuffer = await QRCode.toBuffer(voucherCode, {
+        type: 'png',
+        errorCorrectionLevel: 'M',
+        margin: 1,
+        width: 512,
+      });
+      doc.image(qrBuffer, qrX, qrY, { width: qrSize, height: qrSize });
+    } catch (error) {
+      console.warn('Gutschein-QR konnte nicht erstellt werden; Gutschein wird ohne QR-Code erstellt:', error.message);
     }
   }
 

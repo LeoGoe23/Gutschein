@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
+const QRCode = require('qrcode');
 const { generateVoucherPdf } = require('../lib/generateVoucherPdf');
 
 test('generates a server-side PDF containing a valid PDF signature', async () => {
@@ -20,6 +21,53 @@ test('generates a server-side PDF containing a valid PDF signature', async () =>
 
   assert.ok(pdf.length > 1000);
   assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
+  assert.doesNotMatch(pdf.toString('latin1'), /\/Subtype\s*\/Image/);
+});
+
+test('adds a QR image only when the design has a configured QR position', async () => {
+  const pdf = await generateVoucherPdf({
+    shopData: {
+      Checkout: {
+        Unternehmensname: 'Sandbox Shop',
+        DesignConfig: { qr: { x: 120, y: 240, size: 100 } },
+      },
+    },
+    purchase: {
+      amountInCents: 5000,
+      voucherKind: 'custom',
+      voucherTitle: 'Wertgutschein',
+    },
+    voucherCode: 'GS-QR1234567',
+  });
+
+  assert.match(pdf.toString('latin1'), /\/Subtype\s*\/Image/);
+});
+
+test('still generates the voucher PDF when QR generation fails', async () => {
+  const originalToBuffer = QRCode.toBuffer;
+  QRCode.toBuffer = async () => { throw new Error('QR encoder unavailable'); };
+
+  try {
+    const pdf = await generateVoucherPdf({
+      shopData: {
+        Checkout: {
+          Unternehmensname: 'Sandbox Shop',
+          DesignConfig: { qr: { x: 120, y: 240, size: 100 } },
+        },
+      },
+      purchase: {
+        amountInCents: 5000,
+        voucherKind: 'custom',
+        voucherTitle: 'Wertgutschein',
+      },
+      voucherCode: 'GS-QR1234567',
+    });
+
+    assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
+    assert.doesNotMatch(pdf.toString('latin1'), /\/Subtype\s*\/Image/);
+  } finally {
+    QRCode.toBuffer = originalToBuffer;
+  }
 });
 
 test('generates a text-only demo voucher placeholder', async () => {

@@ -113,7 +113,14 @@ function serviceOptionButtonStyles() {
 
 function checkoutInfoText(service: Dienstleistung, variant?: DienstleistungVariante) {
   const serviceDescription = service.longDesc.trim() === service.shortDesc.trim() ? '' : service.longDesc.trim();
-  return [serviceDescription, variant?.beschreibung?.trim()].filter(Boolean).join('\n\n');
+  const normalizeDescription = (description: string) =>
+    description.replace(/\s+/g, ' ').replace(/[.,;:!?]+$/g, '').trim().toLocaleLowerCase('de-DE');
+  const descriptions = [serviceDescription, variant?.beschreibung?.trim()]
+    .filter((description): description is string => Boolean(description))
+    .filter((description, index, all) => all.findIndex((candidate) =>
+      normalizeDescription(candidate) === normalizeDescription(description)
+    ) === index);
+  return descriptions.join('\n\n');
 }
 
 async function trackWebsiteHit(userId: string) {

@@ -3,6 +3,8 @@ const router = express.Router();
 const { randomInt, randomUUID } = require('node:crypto');
 const { getFirebaseAdmin } = require('../lib/firebaseAdmin');
 const { requireAdmin } = require('../lib/requireAdmin');
+const demoSiteAnalyzer = require('../lib/demoSiteAnalyzer');
+const { replaceServiceVoucherList } = require('../lib/replaceServiceVoucherList');
 
 function generateTemporaryPassword(length = 12) {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%';
@@ -322,6 +324,81 @@ router.post('/shops', requireAdmin, async (req, res) => {
       return res.status(409).json({ error: 'Zu dieser E-Mail-Adresse existiert bereits ein Firebase-Konto.' });
     }
     return res.status(500).json({ error: 'Shop konnte nicht angelegt werden.' });
+  }
+});
+
+router.post('/gutscheine/analyze-prices', requireAdmin, async (req, res) => {
+  const website = typeof req.body?.website === 'string' ? req.body.website.trim() : '';
+  const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+  const pdfUrl = typeof req.body?.pdfUrl === 'string' ? req.body.pdfUrl.trim() : '';
+  const pdfDataUrl = typeof req.body?.pdfDataUrl === 'string' ? req.body.pdfDataUrl : '';
+  const detailUrls = Array.isArray(req.body?.detailUrls) ? req.body.detailUrls : [];
+  if (website.length > 2048 || pdfUrl.length > 2048 || detailUrls.length > 5 || detailUrls.some((url) => typeof url !== 'string' || url.trim().length > 2048)) {
+    return res.status(400).json({ error: 'Der Quellenlink darf höchstens 2048 Zeichen enthalten.' });
+  }
+  if (text.length > 60_000) {
+    return res.status(413).json({ error: 'Der eingefügte Preislistentext darf höchstens 60.000 Zeichen enthalten.' });
+  }
+  if (pdfDataUrl.length > Math.ceil(5 * 1024 * 1024 * 4 / 3) + 64) {
+    return res.status(413).json({ error: 'Das Preislisten-PDF darf höchstens 5 MB groß sein.' });
+  }
+  if (!text && !website && !pdfDataUrl && !pdfUrl) {
+    return res.status(400).json({ error: 'Bitte gib einen Website-Link ein, lade ein PDF hoch oder füge den Preislistentext ein.' });
+  }
+
+  try {
+    let primarySource;
+    if (pdfDataUrl) {
+      const match = pdfDataUrl.match(/^data:application\/pdf;base64,([A-Za-z0-9+/]+={0,2})$/);
+      if (!match) return res.status(400).json({ error: 'Bitte lade eine gültige PDF-Datei hoch.' });
+      const pdfBuffer = Buffer.from(match[1], 'base64');
+      if (!pdfBuffer.length || pdfBuffer.length > 5 * 1024 * 1024 || pdfBuffer.subarray(0, 5).toString('ascii') !== '%PDF-') {
+        return res.status(400).json({ error: 'Bitte lade eine gültige PDF-Datei mit höchstens 5 MB hoch.' });
+      }
+      primarySource = { type: 'pdf', buffer: pdfBuffer, sourceUrl: website };
+    } else if (text) {
+      primarySource = { type: 'text', text, sourceUrl: website };
+    } else if (pdfUrl) {
+      primarySource = { type: 'url', url: pdfUrl };
+    } else {
+      primarySource = { type: 'url', url: website };
+    }
+    const analysis = await demoSiteAnalyzer.analyzeCombinedPriceSources({
+      primarySource,
+      detailUrls: detailUrls.map((url) => url.trim()).filter(Boolean),
+    }, {
+      instructions: typeof req.body?.instructions === 'string' ? req.body.instructions.trim() : '',
+    });
+    return res.json({
+      website: analysis.website,
+      services: analysis.services,
+      scannedPages: analysis.scannedPages,
+    });
+  } catch (error) {
+    console.error('Gutscheinpreise konnten nicht analysiert werden:', error.message);
+    return res.status(error.statusCode || 502).json({ error: error.message || 'Preise konnten nicht analysiert werden.' });
+  }
+});
+
+router.post('/gutscheine/replace-services', requireAdmin, async (req, res) => {
+  const shopId = typeof req.body?.shopId === 'string' ? req.body.shopId.trim() : '';
+  if (!shopId) return res.status(400).json({ error: 'Shop-ID ist erforderlich.' });
+
+  try {
+    const admin = getFirebaseAdmin();
+    const shopRef = admin.firestore().collection('users').doc(shopId);
+    const snapshot = await shopRef.get();
+    if (!snapshot.exists) return res.status(404).json({ error: 'Shop nicht gefunden.' });
+    const shop = snapshot.data();
+    if (shop.isDemo === true) return res.status(409).json({ error: 'Demo-Shops müssen über die Demo-Verwaltung aktualisiert werden.' });
+
+    const replacement = replaceServiceVoucherList(shop.Checkout?.Gutscheinarten, req.body?.services);
+    await shopRef.update({ 'Checkout.Gutscheinarten': replacement.voucherTypes });
+    return res.json({ replaced: replacement.services.length });
+  } catch (error) {
+    if (error.statusCode) return res.status(error.statusCode).json({ error: error.message });
+    console.error('Dienstleistungsliste konnte nicht ersetzt werden:', error.message);
+    return res.status(500).json({ error: 'Dienstleistungsliste konnte nicht ersetzt werden.' });
   }
 });
 

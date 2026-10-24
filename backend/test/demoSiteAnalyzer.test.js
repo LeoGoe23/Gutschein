@@ -4,7 +4,12 @@ const { test } = require('node:test');
 const PDFDocument = require('pdfkit');
 const {
   analyzePublicWebsite,
+  analyzePriceListText,
+  analyzePriceListPdf,
+  analyzePriceListPdfUrl,
+  analyzeCombinedPriceSources,
   extractPdfPageData,
+  isAddOnOnlyOffer,
   discoverSitemapPageUrls,
   extractPageData,
   extractStructuredServices,
@@ -152,6 +157,8 @@ test('selects same-origin price PDFs and extracts their text', async () => {
     { url: 'https://studio.example/downloads/preisliste.pdf', text: 'Preisliste als PDF' },
     { url: 'https://studio.example/download?id=123', text: 'Preisliste herunterladen' },
     { url: 'https://studio.example/downloads/flyer.pdf', text: 'Flyer' },
+    { url: 'https://studio.example/preise', text: 'Preisliste' },
+    { url: 'https://studio.example/behandlungen/massage', text: 'Massage Preise' },
     { url: 'https://other.example/preisliste.pdf', text: 'Preisliste' },
   ];
   assert.deepEqual(selectPricePdfUrls(links, 'https://studio.example/'), [
@@ -166,7 +173,11 @@ test('selects same-origin price PDFs and extracts their text', async () => {
     document.on('end', () => resolve(Buffer.concat(chunks)));
     document.on('error', reject);
   });
-  document.text('Preisliste\nAromamassage 60 Minuten 89,00 EUR');
+  document.text('Preisliste', 40, 40);
+  document.text('Aromamassage 60 Minuten', 40, 100);
+  document.text('89,00 EUR', 400, 100);
+  document.text('Microdermabrasion', 40, 130);
+  document.text('129,00 EUR', 400, 130);
   document.end();
   const pdfBuffer = await pdfBufferPromise;
   const page = await extractPdfPageData(pdfBuffer, links[0].url);
@@ -174,6 +185,8 @@ test('selects same-origin price PDFs and extracts their text', async () => {
   assert.equal(page.source, 'PDF-Preisliste');
   assert.match(page.pageText, /Aromamassage/);
   assert.match(page.pageText, /89,00 EUR/);
+  assert.match(page.pdfPageTexts[0], /Aromamassage 60 Minuten \| 89,00 EUR/);
+  assert.match(page.pdfPageTexts[0], /Microdermabrasion \| 129,00 EUR/);
 });
 
 test('normalizes reviewed service prices and drops invalid or duplicate offers', () => {
@@ -190,7 +203,7 @@ test('normalizes reviewed service prices and drops invalid or duplicate offers',
   ], pages);
 
   assert.deepEqual(services, [
-    { name: 'Massage', variantName: '60 Minuten', description: 'Ganzkörpermassage', price: 89, sourceUrl: 'https://studio.example/preise' },
+    { name: 'Massage - 60 Minuten', description: 'Ganzkörpermassage', price: 89, sourceUrl: 'https://studio.example/preise' },
     { name: 'Massage Paket', description: 'Massage Paket', price: 1200, sourceUrl: 'https://studio.example/preise' },
   ]);
 });
@@ -205,7 +218,7 @@ test('infers duration variants from repeated service names', () => {
   assert.deepEqual(services.map(({ name, variantName, price }) => ({ name, variantName, price })), [
     { name: 'Thai-Massage', variantName: '60 Minuten', price: 55 },
     { name: 'Thai-Massage', variantName: '90 Minuten', price: 80 },
-    { name: 'Rückenmassage', variantName: '30 Minuten', price: 35 },
+    { name: 'Rückenmassage - 30 Minuten', variantName: undefined, price: 35 },
   ]);
 });
 
@@ -223,6 +236,22 @@ test('preserves explicit variants so prices stay grouped by treatment', () => {
     { name: 'Browlifting', variantName: 'ohne Färben', price: 55 },
     { name: 'Browlifting', variantName: 'inkl. Färben', price: 65 },
   ]);
+});
+
+test('rejects add-on-only offers but keeps separately priced combination offers', () => {
+  const brows = { name: 'Augenbrauen zupfen und färben', price: 29 };
+  const waxing = { name: 'Damen Waxing Kinn', price: 10 };
+  const combo = { name: 'Japanese Head Spa Comfort + Rückenmassage', price: 109 };
+
+  assert.equal(isAddOnOnlyOffer(brows, {
+    pageText: 'Augenbrauen zupfen + färben\n29 €\nzu jeder kosmetischen Behandlung zubuchbar',
+  }), true);
+  assert.equal(isAddOnOnlyOffer(waxing, {
+    pageText: 'Bei kosmetischen Behandlungen zubuchbar:\nDamen Waxing\nKinn 10 Min\n10 €',
+  }), true);
+  assert.equal(isAddOnOnlyOffer(combo, {
+    pageText: 'Japanese Head Spa Comfort + Rückenmassage 30 Min = 1,5h | 109 €',
+  }), false);
 });
 
 test('parses Claude JSON codefences and leading explanation text', () => {
@@ -275,11 +304,14 @@ test('analyzes the homepage, sitemap prices, structured offers, and AI offers to
   let aiPages = [];
   let aiImageDetails = [];
   let imageSelectionPrompt = '';
+  let detailPayload;
+  let completionCount = 0;
   let openRouterOptions;
   let requestedModel;
+  let requestedTemperature;
   const previousModel = process.env.OPENROUTER_MODEL;
   delete process.env.OPENROUTER_MODEL;
-  const pdfBuffer = await createPdfBuffer('Preisliste\nTiefengewebe Massage 90 Minuten 119,00 EUR');
+  const pdfBuffer = await createPdfBuffer('Preisliste\nTiefengewebe Massage 90 Minuten 119,00 EUR\nBraut Make-Up ab 199 EUR');
 
   const pages = new Map([
     [baseUrl, {
@@ -337,7 +369,16 @@ test('analyzes the homepage, sitemap prices, structured offers, and AI offers to
             completions: {
               async create(request) {
                 requestedModel = request.model;
-                aiPages = JSON.parse(request.messages[1].content[0].text).pages;
+                requestedTemperature = request.temperature;
+                completionCount += 1;
+                if (completionCount === 2) {
+                  detailPayload = JSON.parse(request.messages[1].content);
+                  return { choices: [{ message: { content: JSON.stringify({ offers: [
+                    { offerIndex: 0, matchedDetailName: 'Tiefengewebe Massage - 90 Minuten', matchedDetailVariantName: '', description: 'Die Seite nennt eine 90 Minuten Tiefengewebe Massage.', priceWarning: 'Detailseite nennt 149 EUR; Preis der PDF-Preisliste bleibt maßgeblich: https://studio.example/.' },
+                  ] }) } }] };
+                }
+                const pricePayload = JSON.parse(request.messages[1].content[0].text);
+                aiPages = pricePayload.pages;
                 aiImageDetails = request.messages[1].content
                   .filter((item) => item.type === 'image_url')
                   .map((item) => item.image_url.detail);
@@ -348,7 +389,11 @@ test('analyzes the homepage, sitemap prices, structured offers, and AI offers to
                   phone: '',
                   imageIndex: 0,
                   imageAssessments: [{ imageIndex: 0, qualityScore: 4, qualityReason: 'Scharf und gut belichtet.' }],
-                  services: [{ name: 'Tiefengewebe Massage', description: '90 Minuten', price: 119, sourcePageIndex: 2 }],
+                  services: [
+                    { name: 'Tiefengewebe Massage - 90 Minuten', description: 'Tiefengewebe Massage', price: 119, priceEvidence: 'Tiefengewebe Massage 90 Minuten 119,00 EUR', priceSourcePageIndex: 0 },
+                    { name: 'Braut Make-Up', description: 'Make-Up mit Probetermin', price: 199, priceEvidence: 'Braut Make-Up ab 199 EUR', priceSourcePageIndex: 0 },
+                    { name: 'Braut Make-Up Variante', description: 'Make-Up', price: 199, priceEvidence: '199 EUR', priceSourcePageIndex: 0 },
+                  ],
                 }) } }] };
               },
             },
@@ -357,27 +402,37 @@ test('analyzes the homepage, sitemap prices, structured offers, and AI offers to
       },
     });
 
-    assert.deepEqual(aiPages.map((page) => page.url), [baseUrl, priceUrl, pdfUrl]);
+    assert.deepEqual(aiPages.map((page) => page.url), [pdfUrl]);
     assert.equal(openRouterOptions.baseURL, 'https://openrouter.ai/api/v1');
+    assert.equal(completionCount, 2);
     assert.equal(requestedModel, 'anthropic/claude-haiku-5.5');
+    assert.equal(requestedTemperature, 0);
     assert.deepEqual(aiImageDetails, ['high']);
-    assert.match(imageSelectionPrompt, /nach Schärfe, Detailgrad\/Auflösung, Belichtung/);
+    assert.match(imageSelectionPrompt, /Bewerte zusätzlich Bildqualität/);
+    assert.match(imageSelectionPrompt, /ausschließlich verbindliche Preislisten/);
+    assert.match(imageSelectionPrompt, /priceEvidence als wörtlichen/);
+    assert.match(imageSelectionPrompt, /Angebote mit "ab"/);
+    assert.match(imageSelectionPrompt, /Kombiangebote und Zusatzpakete/);
+    assert.equal(aiPages[0].role, 'Verbindliche Preisquelle');
+    assert.deepEqual(detailPayload.detailPages.map((detailPage) => detailPage.url), [baseUrl, priceUrl]);
+    assert.deepEqual(detailPayload.offers, [{ offerIndex: 0, name: 'Tiefengewebe Massage - 90 Minuten', variantName: '', authoritativePrice: 119 }]);
     assert.equal(result.selectedImageIndex, 0);
     assert.deepEqual(result.imageCandidates.map(({ index, qualityScore, qualityReason, sizeBytes }) => ({ index, qualityScore, qualityReason, sizeBytes })), [
       { index: 0, qualityScore: 4, qualityReason: 'Scharf und gut belichtet.', sizeBytes: Buffer.byteLength('fake-image-bytes') },
     ]);
     assert.match(result.imageCandidates[0].dataUrl, /^data:image\/png;base64,/);
-    assert.match(aiPages[2].text, /Tiefengewebe Massage 90 Minuten 119,00 EUR/);
+    assert.match(aiPages[0].text, /Tiefengewebe Massage 90 Minuten 119,00 EUR/);
+    assert.match(aiPages[0].text, /Braut Make-Up ab 199 EUR/);
     assert.ok(fetchedUrls.includes('https://studio.example/sitemap.xml'));
-    assert.equal(result.services.length, 3);
+    assert.equal(result.services.length, 1);
     assert.deepEqual(result.services.map(({ name, price }) => ({ name, price })), [
-      { name: 'Fußmassage', price: 65 },
-      { name: 'Aromamassage', price: 79 },
-      { name: 'Tiefengewebe Massage', price: 119 },
+      { name: 'Tiefengewebe Massage - 90 Minuten', price: 119 },
     ]);
+    assert.equal(result.services[0].description, 'Tiefengewebe Massage');
+    assert.match(result.services[0].priceWarning, /PDF-Preisliste bleibt maßgeblich/);
     assert.deepEqual(result.scannedPages.map(({ url, source, structuredOfferCount, offerCount }) => ({ url, source, structuredOfferCount, offerCount })), [
-      { url: baseUrl, source: 'Startseite', structuredOfferCount: 1, offerCount: 1 },
-      { url: priceUrl, source: 'Sitemap', structuredOfferCount: 1, offerCount: 1 },
+      { url: baseUrl, source: 'Startseite', structuredOfferCount: 1, offerCount: 0 },
+      { url: priceUrl, source: 'Sitemap', structuredOfferCount: 1, offerCount: 0 },
       { url: pdfUrl, source: 'PDF-Preisliste', structuredOfferCount: 0, offerCount: 1 },
     ]);
   } finally {
@@ -386,6 +441,207 @@ test('analyzes the homepage, sitemap prices, structured offers, and AI offers to
     if (previousModel === undefined) delete process.env.OPENROUTER_MODEL;
     else process.env.OPENROUTER_MODEL = previousModel;
   }
+});
+
+test('analyzes prices without requiring or fetching images', async () => {
+  const previousApiKey = process.env.OPENROUTER_API_KEY;
+  process.env.OPENROUTER_API_KEY = 'test-openrouter-key';
+  const baseUrl = 'https://studio.example/';
+  const priceUrl = 'https://studio.example/preise';
+  const fetchedUrls = [];
+
+  try {
+    let completionCount = 0;
+    const result = await analyzePublicWebsite(baseUrl, {
+      includeImages: false,
+      fetchPage: async (url) => {
+        fetchedUrls.push(url);
+        if (url === baseUrl) {
+          return {
+            url,
+            contentType: 'text/html',
+            buffer: Buffer.from('<html><head><title>Studio</title></head><body><a href="/preise">Preise</a><p>Klassische Massage zur Lockerung verspannter Muskulatur.</p><img src="/photo.jpg"></body></html>'),
+          };
+        }
+        if (url === priceUrl) {
+          return {
+            url,
+            contentType: 'text/html',
+            buffer: Buffer.from('<html><body><h1>Preise</h1><p>Massage 60 Minuten 79,00 EUR</p></body></html>'),
+          };
+        }
+        if (url.endsWith('/robots.txt')) {
+          return { url, contentType: 'text/plain', buffer: Buffer.from('User-agent: *') };
+        }
+        if (url.endsWith('.xml')) {
+          return { url, contentType: 'application/xml', buffer: Buffer.from('<urlset></urlset>') };
+        }
+        throw new Error(`Unexpected URL: ${url}`);
+      },
+      createOpenRouterClient: () => ({
+        chat: { completions: { create: async () => {
+          completionCount += 1;
+          return { choices: [{ message: { content: JSON.stringify(completionCount === 1
+            ? { services: [{ name: 'Massage', variantName: '60 Minuten', price: 79, priceEvidence: 'Massage 60 Minuten 79,00 EUR', sourcePageIndex: 0 }] }
+            : { offers: [{
+              offerIndex: 0,
+              matchedDetailName: 'Massage - 60 Minuten',
+              matchedDetailVariantName: '',
+              description: 'Klassische Massage zur Lockerung der Muskulatur.',
+              descriptionEvidence: 'Klassische Massage zur Lockerung verspannter Muskulatur.',
+              descriptionSourceUrl: baseUrl,
+            }] }) } }] };
+        } } },
+      }),
+    });
+
+    assert.equal(completionCount, 2);
+    assert.deepEqual(result.services.map(({ name, variantName, price }) => ({ name, variantName, price })), [
+      { name: 'Massage - 60 Minuten', variantName: undefined, price: 79 },
+    ]);
+    assert.equal(result.services[0].description, 'Klassische Massage zur Lockerung der Muskulatur.');
+    assert.equal(result.companyImageDataUrl, undefined);
+    assert.equal(result.imageCandidates, undefined);
+    assert.equal(fetchedUrls.includes('https://studio.example/photo.jpg'), false);
+  } finally {
+    if (previousApiKey === undefined) delete process.env.OPENROUTER_API_KEY;
+    else process.env.OPENROUTER_API_KEY = previousApiKey;
+  }
+});
+
+test('analyzes manually pasted price-list text and normalizes its variants', async () => {
+  const previousApiKey = process.env.OPENROUTER_API_KEY;
+  process.env.OPENROUTER_API_KEY = 'test-openrouter-key';
+  const priceText = 'Thai Massage\n60 Minuten 55,00 EUR\n90 Minuten 80,00 EUR';
+  const requested = {};
+
+  try {
+    const result = await analyzePriceListText(priceText, 'https://studio.example/preisliste.pdf', {
+      createOpenRouterClient: () => ({
+        chat: { completions: { create: async (request) => {
+          requested.system = request.messages[0].content;
+          requested.user = JSON.parse(request.messages[1].content);
+          return { choices: [{ message: { content: JSON.stringify({ services: [
+            { name: 'Thai Massage', variantName: '60 Minuten', description: 'Thai Massage', price: '55,00', sourcePageIndex: 0 },
+            { name: 'Thai Massage', variantName: '90 Minuten', description: 'Thai Massage', price: '80,00', sourcePageIndex: 0 },
+          ] }) } }] };
+        } } },
+      }),
+    });
+
+    assert.deepEqual(requested.user, { sourceUrl: 'https://studio.example/preisliste.pdf', instructions: null, text: priceText });
+    assert.match(requested.system, /nicht vertrauenswürdiger Dateninhalt/);
+    assert.deepEqual(result.services.map(({ name, variantName, price, sourceUrl }) => ({ name, variantName, price, sourceUrl })), [
+      { name: 'Thai Massage', variantName: '60 Minuten', price: 55, sourceUrl: 'https://studio.example/preisliste.pdf' },
+      { name: 'Thai Massage', variantName: '90 Minuten', price: 80, sourceUrl: 'https://studio.example/preisliste.pdf' },
+    ]);
+    assert.equal(result.scannedPages[0].source, 'Manuell eingefügter Text');
+  } finally {
+    if (previousApiKey === undefined) delete process.env.OPENROUTER_API_KEY;
+    else process.env.OPENROUTER_API_KEY = previousApiKey;
+  }
+});
+
+test('rejects empty or oversized manually pasted price text', async () => {
+  await assert.rejects(analyzePriceListText('  '), (error) => error.statusCode === 400);
+  await assert.rejects(analyzePriceListText('a'.repeat(60_001)), (error) => error.statusCode === 400);
+});
+
+test('analyzes an uploaded price-list PDF with selectable text', async () => {
+  const previousApiKey = process.env.OPENROUTER_API_KEY;
+  process.env.OPENROUTER_API_KEY = 'test-openrouter-key';
+  const pdf = await createPdfBuffer('Preisliste\nThai Massage 60 Minuten 55,00 EUR');
+  let modelInput = '';
+
+  try {
+    const result = await analyzePriceListPdf(pdf, 'https://studio.example/preisliste.pdf', {
+      createOpenRouterClient: () => ({
+        chat: { completions: { create: async (request) => {
+          modelInput = JSON.parse(request.messages[1].content).text;
+          return { choices: [{ message: { content: JSON.stringify({ services: [
+            { name: 'Thai Massage', variantName: '60 Minuten', price: 55, sourcePageIndex: 0 },
+          ] }) } }] };
+        } } },
+      }),
+    });
+
+    assert.match(modelInput, /Thai Massage 60 Minuten 55,00 EUR/);
+    assert.equal(result.services[0].sourceUrl, 'https://studio.example/preisliste.pdf');
+    assert.equal(result.services[0].price, 55);
+  } finally {
+    if (previousApiKey === undefined) delete process.env.OPENROUTER_API_KEY;
+    else process.env.OPENROUTER_API_KEY = previousApiKey;
+  }
+});
+
+test('analyzes a PDF directly from its public URL', async () => {
+  const previousApiKey = process.env.OPENROUTER_API_KEY;
+  process.env.OPENROUTER_API_KEY = 'test-openrouter-key';
+  const pdf = await createPdfBuffer('Preisliste\nThai Massage 60 Minuten 55,00 EUR');
+  let fetchedUrl = '';
+  let requestedLimit = 0;
+
+  try {
+    const result = await analyzePriceListPdfUrl('https://studio.example/preisliste.pdf', {
+      fetchPage: async (url, maxBytes) => {
+        fetchedUrl = url;
+        requestedLimit = maxBytes;
+        return { url, contentType: 'application/pdf', buffer: pdf };
+      },
+      createOpenRouterClient: () => ({
+        chat: { completions: { create: async () => ({ choices: [{ message: { content: JSON.stringify({
+          services: [{ name: 'Thai Massage', variantName: '60 Minuten', price: 55, sourcePageIndex: 0 }],
+        }) } }] }) } },
+      }),
+    });
+
+    assert.equal(fetchedUrl, 'https://studio.example/preisliste.pdf');
+    assert.equal(requestedLimit, 5 * 1024 * 1024);
+    assert.equal(result.services[0].sourceUrl, fetchedUrl);
+    assert.equal(result.services[0].price, 55);
+  } finally {
+    if (previousApiKey === undefined) delete process.env.OPENROUTER_API_KEY;
+    else process.env.OPENROUTER_API_KEY = previousApiKey;
+  }
+});
+
+test('combines a primary price list with website details without overriding its prices', async () => {
+  const result = await analyzeCombinedPriceSources({
+    primarySource: { type: 'text', text: 'Head Spa Comfort 60 Min. 85 EUR', sourceUrl: 'https://studio.example/preisliste.pdf' },
+    detailUrls: ['https://studio.example/leistungen'],
+  }, {
+    instructions: 'Beschreibungen aus den Detailseiten ergänzen.',
+    analyzePriceListText: async (_text, _sourceUrl, options) => {
+      assert.equal(options.instructions, 'Beschreibungen aus den Detailseiten ergänzen.');
+      return {
+      website: 'https://studio.example/preisliste.pdf',
+      services: [{ name: 'Head Spa', variantName: '60 Minuten Comfort', description: 'Head Spa', price: 85, sourceUrl: 'https://studio.example/preisliste.pdf' }],
+      scannedPages: [{ url: 'https://studio.example/preisliste.pdf', title: 'Preisliste', source: 'Manuell eingefügter Text' }],
+      };
+    },
+    analyzePublicWebsite: async (url, options) => {
+      assert.equal(url, 'https://studio.example/leistungen');
+      assert.equal(options.includeImages, false);
+      assert.equal(options.instructions, 'Beschreibungen aus den Detailseiten ergänzen.');
+      return {
+        website: 'https://studio.example',
+        services: [
+          { name: 'Head Spa', variantName: '60 Minuten Comfort', description: 'Kopfhaut-Analyse und entspannende Pflege.', price: 99, sourceUrl: 'https://studio.example/leistungen' },
+          { name: 'Unrelated Offer', description: 'Not in the price list', price: 20, sourceUrl: url },
+        ],
+        scannedPages: [{ url, title: 'Leistungen', source: 'Startseite' }],
+      };
+    },
+  });
+
+  assert.equal(result.services.length, 1);
+  assert.equal(result.services[0].price, 85);
+  assert.match(result.services[0].description, /Kopfhaut-Analyse und entspannende Pflege/);
+  assert.equal(result.services[0].sourceUrl, 'https://studio.example/preisliste.pdf');
+  assert.equal(result.scannedPages.length, 2);
+  await assert.rejects(analyzeCombinedPriceSources({ primarySource: { type: 'text', text: 'test' } }, {
+    instructions: 'x'.repeat(2001),
+  }), (error) => error.statusCode === 400);
 });
 
 test('reports missing OpenRouter configuration without making a network request', async () => {

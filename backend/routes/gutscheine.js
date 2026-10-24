@@ -13,6 +13,7 @@ const { uploadVoucherPdf } = require('../lib/voucherPdfStorage');
 const stripeRuntime = require('../lib/stripeRuntime');
 const { getPaymentFulfillmentStatus } = require('../lib/fulfillPaidVoucher');
 const voucherPdf = require('../lib/generateVoucherPdf');
+const { redeemSoldVoucher } = require('../lib/redeemSoldVoucher');
 
 router.post('/admin-pdf', requireAdmin, async (req, res) => {
   try {
@@ -78,6 +79,53 @@ router.post('/image-to-base64', async (req, res) => {
   } catch (error) {
     return res.status(error.statusCode || 502).json({
       error: error.statusCode ? error.message : 'Bild konnte nicht aus Firebase Storage geladen werden.',
+    });
+  }
+});
+
+router.post('/shop-redemption', async (req, res) => {
+  const authorization = req.headers.authorization || '';
+  const token = authorization.startsWith('Bearer ')
+    ? authorization.slice('Bearer '.length).trim()
+    : '';
+  if (!token) return res.status(401).json({ error: 'Anmeldung erforderlich.' });
+
+  let admin;
+  let decodedToken;
+  try {
+    admin = getFirebaseAdmin();
+    decodedToken = await admin.auth().verifyIdToken(token);
+  } catch {
+    return res.status(401).json({ error: 'Ungültiges oder abgelaufenes Login.' });
+  }
+
+  const { shopSlug, voucherId, action, amountCents, redemptionId } = req.body || {};
+  if (typeof shopSlug !== 'string' || !shopSlug || typeof voucherId !== 'string' || !voucherId) {
+    return res.status(400).json({ error: 'Shop und Gutschein sind erforderlich.' });
+  }
+
+  try {
+    const firestore = admin.firestore();
+    const ownerSnapshot = await firestore.collection('users').doc(decodedToken.uid).get();
+    if (!ownerSnapshot.exists) return res.status(403).json({ error: 'Shopzugriff nicht erlaubt.' });
+    const owner = ownerSnapshot.data();
+    if (owner.slug !== shopSlug || owner.isDemo === true) {
+      return res.status(403).json({ error: 'Shopzugriff nicht erlaubt.' });
+    }
+
+    const voucher = await redeemSoldVoucher({
+      firestore,
+      shopSlug,
+      voucherId,
+      action,
+      amountCents,
+      redemptionId,
+      actorUid: decodedToken.uid,
+    });
+    return res.json({ voucher });
+  } catch (error) {
+    return res.status(error.statusCode || 500).json({
+      error: error.statusCode ? error.message : 'Gutschein konnte nicht eingelöst werden.',
     });
   }
 });
