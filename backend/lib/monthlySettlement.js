@@ -93,7 +93,7 @@ function generateMonthlySettlementPdf(statement) {
   const headerRightX = left + width * 0.62;
   const headerRightWidth = width * 0.38;
   doc.font('Helvetica-Bold').fontSize(13).fillColor(colors.ink)
-    .text('Gutscheinery.de / GutscheinFabrik GbR', left, 48, { width: width * 0.59 });
+    .text('GutscheinFabrik GbR', left, 48, { width: width * 0.59 });
   doc.font('Helvetica').fontSize(8.5).fillColor(colors.muted)
     .text('Stünzbach 4a · 84172 Buch am Erlbach', left, 68, { width: width * 0.59 })
     .text('Geschäftliche Steuernummer: 244 / 152 / 50130', left, 81, { width: width * 0.59 });

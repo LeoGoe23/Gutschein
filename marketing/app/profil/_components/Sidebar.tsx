@@ -23,7 +23,7 @@ export default function Sidebar() {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const { isAdmin, isDevMode, authUserId, isImpersonating } = useProfileViewContext();
+  const { isAdmin, isDevMode, authUserId, isImpersonating, loading: profileLoading } = useProfileViewContext();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [previewUsers, setPreviewUsers] = useState<PreviewUser[]>([]);
   const [selectedPreviewUser, setSelectedPreviewUser] = useState('');
@@ -63,9 +63,18 @@ export default function Sidebar() {
   }, [isAdmin, isDevMode, authUserId]);
 
   const searchString = useMemo(() => searchParams.toString(), [searchParams]);
-  const isDemoFlow = pathname === '/profil/demo' || searchParams.get('demoMode') === '1';
+  const canSeeDemo = !profileLoading && !authUserId;
+  const isDemoFlow = canSeeDemo && (pathname === '/profil/demo' || searchParams.get('demoMode') === '1');
 
   const navigateWithSearch = (path: string) => {
+    if (isDemoFlow) {
+      setMobileOpen(false);
+      return;
+    }
+    if (pathname === '/profil/demo' && path === '/profil/einnahmen') {
+      setMobileOpen(false);
+      return;
+    }
     const params = new URLSearchParams(searchString);
     if (path === '/profil/demo' || isDemoFlow) params.set('demoMode', '1');
     const nextSearch = params.toString();
@@ -76,9 +85,11 @@ export default function Sidebar() {
   const openPreviewView = () => {
     if (!selectedPreviewUser) return;
     const params = new URLSearchParams(searchString);
+    params.delete('demoMode');
     params.set('devPreview', '1');
     params.set('asUser', selectedPreviewUser);
-    router.push(`${pathname}?${params.toString()}`);
+    const targetPath = isDemoFlow ? '/profil/einnahmen' : pathname;
+    router.push(`${targetPath}?${params.toString()}`);
     setMobileOpen(false);
   };
 
@@ -102,9 +113,10 @@ export default function Sidebar() {
     { path: '/profil/einstellungen', label: 'Einstellungen', icon: <SettingsIcon sx={{ fontSize: '1.9rem' }} /> },
   ];
   const navItems = [
-    demoNavItem,
-    ...profileNavItems.filter(item => !isDemoFlow || item.path !== '/profil/einnahmen'),
+    ...(canSeeDemo ? [demoNavItem] : []),
+    ...(isDemoFlow ? [] : profileNavItems),
   ];
+  const selectedNavPath = isDemoFlow ? '/profil/demo' : pathname;
 
   const navContent = (
     <Box
@@ -123,8 +135,8 @@ export default function Sidebar() {
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: { xs: 2, md: 4 } }}>
         <Typography
           variant="h6"
-          sx={{ fontWeight: 700, fontSize: { xs: '1.9rem', md: '1.35rem' }, lineHeight: 1.1, cursor: 'pointer' }}
-          onClick={() => router.push('/')}
+          sx={{ fontWeight: 700, fontSize: { xs: '1.9rem', md: '1.35rem' }, lineHeight: 1.1, cursor: isDemoFlow ? 'default' : 'pointer' }}
+          onClick={() => { if (!isDemoFlow) router.push('/'); }}
         >
           Gutscheinfabrik
         </Typography>
@@ -137,18 +149,18 @@ export default function Sidebar() {
         {navItems.map((item) => (
           <ListItem key={item.path} disablePadding>
             <ListItemButton
-              selected={pathname === item.path}
+              selected={selectedNavPath === item.path}
               onClick={() => navigateWithSearch(item.path)}
               sx={{
                 justifyContent: 'flex-start',
                 px: 1.25,
                 py: 1.2,
                 borderRadius: '12px',
-                backgroundColor: pathname === item.path ? '#1f2937' : 'transparent',
+                backgroundColor: selectedNavPath === item.path ? '#1f2937' : 'transparent',
                 '&:hover': { backgroundColor: '#1f2937' },
               }}
             >
-              <ListItemIcon sx={{ color: pathname === item.path ? '#4F46E5' : '#fff', minWidth: 42 }}>
+              <ListItemIcon sx={{ color: selectedNavPath === item.path ? '#4F46E5' : '#fff', minWidth: 42 }}>
                 {item.icon}
               </ListItemIcon>
               <ListItemText
@@ -160,7 +172,7 @@ export default function Sidebar() {
         ))}
       </List>
 
-      {isDemoFlow && (
+      {isDemoFlow && pathname !== '/profil/demo' && (
         <Button
           fullWidth
           variant="outlined"
@@ -172,7 +184,7 @@ export default function Sidebar() {
         </Button>
       )}
 
-      {isDevMode && isAdmin && (
+      {!isDemoFlow && pathname !== '/profil/demo' && isDevMode && isAdmin && (
         <Box sx={{ width: '100%', mt: 'auto', pt: 2 }}>
           <Typography sx={{ fontSize: '0.9rem', color: '#93c5fd', mb: 1 }}>DEV: Kundensicht</Typography>
           <FormControl fullWidth size="small" sx={{ mb: 1 }}>
