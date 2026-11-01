@@ -8,6 +8,7 @@ function proxyError(message, statusCode) {
 async function fetchFirebaseImageAsDataUrl(imageUrl, {
   bucketName = process.env.FIREBASE_STORAGE_BUCKET,
   fetchImpl = fetch,
+  allowPdf = false,
 } = {}) {
   if (!bucketName || typeof imageUrl !== 'string') {
     throw proxyError('Ungültige Bild-URL.', 400);
@@ -37,7 +38,7 @@ async function fetchFirebaseImageAsDataUrl(imageUrl, {
   }
 
   const mimeType = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-  if (!ALLOWED_IMAGE_TYPES.has(mimeType)) {
+  if (!ALLOWED_IMAGE_TYPES.has(mimeType) && !(allowPdf && mimeType === 'application/pdf')) {
     throw proxyError('Die Storage-Datei ist kein unterstütztes Bild.', 415);
   }
 

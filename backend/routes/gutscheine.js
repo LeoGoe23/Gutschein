@@ -15,6 +15,107 @@ const { getPaymentFulfillmentStatus } = require('../lib/fulfillPaidVoucher');
 const voucherPdf = require('../lib/generateVoucherPdf');
 const { redeemSoldVoucher } = require('../lib/redeemSoldVoucher');
 
+router.post('/shop-preview-pdf', async (req, res) => {
+  const authorization = req.headers.authorization || '';
+  const token = authorization.startsWith('Bearer ') ? authorization.slice(7).trim() : '';
+  if (!token) return res.status(401).json({ error: 'Anmeldung erforderlich.' });
+
+  let admin;
+  let decodedToken;
+  try {
+    admin = getFirebaseAdmin();
+    decodedToken = await admin.auth().verifyIdToken(token);
+  } catch {
+    return res.status(401).json({ error: 'Ungültiges oder abgelaufenes Login.' });
+  }
+
+  const { shopId } = req.body || {};
+  if (typeof shopId !== 'string' || !shopId || shopId.includes('/')) {
+    return res.status(400).json({ error: 'Ein gültiger Shop ist erforderlich.' });
+  }
+  try {
+    const firestore = admin.firestore();
+    const requester = await firestore.collection('users').doc(decodedToken.uid).get();
+    if (!requester.exists || (decodedToken.uid !== shopId && requester.data().isAdmin !== true)) {
+      return res.status(403).json({ error: 'Shopzugriff nicht erlaubt.' });
+    }
+    const shop = decodedToken.uid === shopId
+      ? requester
+      : await firestore.collection('users').doc(shopId).get();
+    if (!shop.exists) return res.status(404).json({ error: 'Shop nicht gefunden.' });
+    const pdf = await voucherPdf.generateVoucherPdf({
+      shopData: shop.data(),
+      purchase: { amountInCents: 5000, voucherKind: 'custom', voucherTitle: '', voucherDescription: '' },
+      voucherCode: 'TEST-VORSCHAU',
+      requireDesign: true,
+    });
+    res.set('Cache-Control', 'no-store');
+    res.set('Content-Disposition', 'attachment; filename="Testgutschein.pdf"');
+    res.type('application/pdf');
+    return res.send(pdf);
+  } catch (error) {
+    console.error('Testgutschein konnte nicht erstellt werden:', error);
+    return res.status(error.statusCode || 500).json({
+      error: error.statusCode ? error.message : 'Testgutschein konnte nicht erstellt werden.',
+    });
+  }
+});
+
+router.post('/admin-regenerate-pdf', requireAdmin, async (req, res) => {
+  try {
+    const { slug, voucherId } = req.body || {};
+    if (typeof slug !== 'string' || !slug || slug.includes('/') || typeof voucherId !== 'string' || !voucherId || voucherId.includes('/')) {
+      return res.status(400).json({ error: 'Shop und verkaufter Gutschein sind erforderlich.' });
+    }
+    const firestore = getFirebaseAdmin().firestore();
+    const [shops, soldSnapshot] = await Promise.all([
+      firestore.collection('users').where('slug', '==', slug).limit(1).get(),
+      firestore.collection('shops').doc(slug).collection('verkaufte_gutscheine').doc(voucherId).get(),
+    ]);
+    if (!shops.docs[0]) return res.status(404).json({ error: 'Shop nicht gefunden.' });
+    if (!soldSnapshot.exists) return res.status(404).json({ error: 'Verkaufter Gutschein nicht gefunden.' });
+    const shopData = shops.docs[0].data();
+    const sold = soldSnapshot.data();
+    if (shopData.isDemo === true) return res.status(400).json({ error: 'Demo-Gutscheine können hier nicht neu generiert werden.' });
+    if (typeof sold.gutscheinCode !== 'string' || !/^GS-[A-Z0-9-]+$/.test(sold.gutscheinCode)) {
+      return res.status(422).json({ error: 'Der gespeicherte Gutschein-Code ist ungültig.' });
+    }
+    const amountInCents = Math.round(Number(sold.betrag) * 100);
+    if (!Number.isSafeInteger(amountInCents) || amountInCents <= 0) {
+      return res.status(422).json({ error: 'Der gespeicherte Gutscheinbetrag ist ungültig.' });
+    }
+    const payments = await firestore.collection('gutscheinZahlungen').where('voucherCode', '==', sold.gutscheinCode).limit(2).get();
+    if (payments.docs.length > 1) return res.status(409).json({ error: 'Der Gutscheincode ist mehreren Zahlungen zugeordnet.' });
+    const payment = payments.docs[0]?.data();
+    if (payment && payment.slug !== slug) return res.status(409).json({ error: 'Die Gutscheinzahlung gehört zu einem anderen Shop.' });
+    let serviceTitle = payment?.voucherKind === 'service' ? payment.voucherTitle : sold.dienstleistung;
+    if (payment?.voucherKind === 'service' && !serviceTitle) {
+      return res.status(422).json({ error: 'Die gespeicherte Dienstleistung fehlt.' });
+    }
+    if (!payment?.voucherKind && !serviceTitle) {
+      const links = await firestore.collection('gutscheinLinks').where('gutscheinCode', '==', sold.gutscheinCode).limit(2).get();
+      if (links.docs.length !== 1 || links.docs[0].data().slug !== slug) {
+        return res.status(422).json({ error: 'Die Gutscheinart konnte aus den gespeicherten Daten nicht eindeutig ermittelt werden.' });
+      }
+      serviceTitle = links.docs[0].data().dienstleistung;
+    }
+    const purchase = {
+      amountInCents,
+      voucherKind: serviceTitle ? 'service' : 'custom',
+      voucherTitle: serviceTitle || '',
+      voucherDescription: payment?.voucherDescription || '',
+    };
+    const soldDate = sold.kaufdatum?.toDate ? sold.kaufdatum.toDate() : new Date(sold.kaufdatum);
+    if (Number.isNaN(soldDate.getTime())) return res.status(422).json({ error: 'Das gespeicherte Verkaufsdatum ist ungültig.' });
+    const pdf = await voucherPdf.generateVoucherPdf({ shopData, purchase, voucherCode: sold.gutscheinCode, issuedAt: soldDate, requireDesign: true });
+    res.set('Cache-Control', 'no-store');
+    res.type('application/pdf');
+    return res.send(pdf);
+  } catch (error) {
+    return res.status(error.statusCode || 500).json({ error: error.statusCode ? error.message : 'Gutschein-PDF konnte nicht erstellt werden.' });
+  }
+});
+
 router.post('/admin-pdf', requireAdmin, async (req, res) => {
   try {
     const { slug, amountInCents, purchaseType, voucherTitle, extraSlug, voucherCode } = req.body;

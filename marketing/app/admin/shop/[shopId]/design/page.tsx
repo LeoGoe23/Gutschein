@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import {
-  Alert, Box, Button, Chip, CircularProgress, Paper, Stack, TextField, Typography,
+  Alert, Box, Button, Chip, CircularProgress, MenuItem, Paper, Stack, TextField, Typography,
 } from '@mui/material';
 import DownloadIcon from '@mui/icons-material/Download';
 import QrCodeIcon from '@mui/icons-material/QrCode';
@@ -11,13 +11,14 @@ import { doc, getDoc, updateDoc } from 'firebase/firestore';
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import QRCode from 'qrcode';
 import { db, storage } from '../../../../firebase';
-import { generateGutscheinPDF } from '../../../../checkout/lib/generateGutscheinPDF';
+import { generateGutscheinPDF, resolveVoucherFont, voucherFontCSS, VOUCHER_FONTS, type VoucherFont } from '../../../../checkout/lib/generateGutscheinPDF';
 
 const PDF_WIDTH = 595;
 const PDF_HEIGHT = 842;
 
-type DesignTextConfig = { x: number; y: number; size: number; width: number; color: string };
+type DesignTextConfig = { x: number; y: number; size: number; width: number; color: string; fontFamily?: VoucherFont };
 type DesignQrConfig = { x: number; y: number; size: number };
+type DesignDateConfig = { x: number; y: number; size: number; color: string; fontFamily?: VoucherFont };
 type CheckoutData = {
   unternehmensname: string;
   website: string;
@@ -59,9 +60,10 @@ export default function GutscheinDesignAdminPage({ params }: { params: Promise<{
   const [slug, setSlug] = useState('');
   const [amountConfig, setAmountConfig] = useState<DesignTextConfig>({ x: PDF_WIDTH / 2, y: 200, size: 32, width: 80, color: '#000000' });
   const [codeConfig, setCodeConfig] = useState<DesignTextConfig>({ x: PDF_WIDTH / 2, y: 250, size: 24, width: 70, color: '#000000' });
+  const [dateConfig, setDateConfig] = useState<DesignDateConfig>({ x: PDF_WIDTH / 2, y: 740, size: 12, color: '#666666' });
   const [qrConfig, setQrConfig] = useState<DesignQrConfig | null>(null);
   const [qrPreviewURL, setQrPreviewURL] = useState('');
-  const [dragging, setDragging] = useState<'amount' | 'code' | 'qr' | null>(null);
+  const [dragging, setDragging] = useState<'amount' | 'code' | 'date' | 'qr' | null>(null);
   const [dragOffsetX, setDragOffsetX] = useState(0);
   const [dragOffsetY, setDragOffsetY] = useState(0);
   const previewRef = useRef<HTMLDivElement | null>(null);
@@ -106,6 +108,7 @@ export default function GutscheinDesignAdminPage({ params }: { params: Promise<{
           size: checkoutData.DesignConfig?.betrag?.size || 32,
           width: checkoutData.DesignConfig?.betrag?.width || 80,
           color: checkoutData.DesignConfig?.betrag?.color || '#000000',
+          fontFamily: resolveVoucherFont(checkoutData.DesignConfig?.betrag?.fontFamily, 'Helvetica'),
         });
         setCodeConfig({
           x: Number.isFinite(Number(checkoutData.DesignConfig?.code?.x)) ? Number(checkoutData.DesignConfig.code.x) : PDF_WIDTH / 2,
@@ -113,6 +116,14 @@ export default function GutscheinDesignAdminPage({ params }: { params: Promise<{
           size: checkoutData.DesignConfig?.code?.size || 24,
           width: checkoutData.DesignConfig?.code?.width || 70,
           color: checkoutData.DesignConfig?.code?.color || '#000000',
+          fontFamily: resolveVoucherFont(checkoutData.DesignConfig?.code?.fontFamily, 'Courier'),
+        });
+        setDateConfig({
+          x: Number.isFinite(Number(checkoutData.DesignConfig?.ausgestelltAm?.x)) ? Number(checkoutData.DesignConfig.ausgestelltAm.x) : PDF_WIDTH / 2,
+          y: Number.isFinite(Number(checkoutData.DesignConfig?.ausgestelltAm?.y)) ? Number(checkoutData.DesignConfig.ausgestelltAm.y) : 740,
+          size: checkoutData.DesignConfig?.ausgestelltAm?.size || 12,
+          color: checkoutData.DesignConfig?.ausgestelltAm?.color || '#666666',
+          fontFamily: resolveVoucherFont(checkoutData.DesignConfig?.ausgestelltAm?.fontFamily, 'Helvetica'),
         });
         const savedQr = checkoutData.DesignConfig?.qr;
         setQrConfig(savedQr && Number.isFinite(Number(savedQr.x)) && Number.isFinite(Number(savedQr.y)) && Number(savedQr.size) > 0
@@ -155,7 +166,7 @@ export default function GutscheinDesignAdminPage({ params }: { params: Promise<{
     setError('');
   };
 
-  const startDragging = (event: React.PointerEvent<HTMLElement>, target: 'amount' | 'code' | 'qr') => {
+  const startDragging = (event: React.PointerEvent<HTMLElement>, target: 'amount' | 'code' | 'date' | 'qr') => {
     const previewBounds = previewRef.current?.getBoundingClientRect();
     if (!previewBounds) return;
     const elementBounds = event.currentTarget.getBoundingClientRect();
@@ -181,6 +192,17 @@ export default function GutscheinDesignAdminPage({ params }: { params: Promise<{
         x: Math.max(0, Math.min(pointerX, PDF_WIDTH - current.size)),
         y: Math.max(0, Math.min(pointerY, PDF_HEIGHT - current.size)),
       }) : current);
+      return;
+    }
+    if (dragging === 'date') {
+      const dateElement = event.currentTarget.querySelector('[data-drag-target="date"]');
+      const halfWidth = (dateElement?.getBoundingClientRect().width || 0) * scaleX / 2;
+      const elementHeight = (dateElement?.getBoundingClientRect().height || 0) * scaleY;
+      setDateConfig((current) => ({
+        ...current,
+        x: Math.max(halfWidth, Math.min(pointerX, PDF_WIDTH - halfWidth)),
+        y: Math.max(0, Math.min(pointerY, PDF_HEIGHT - elementHeight)),
+      }));
       return;
     }
     const elementWidth = event.currentTarget.querySelector(`[data-drag-target="${dragging}"]`)?.getBoundingClientRect().width || 0;
@@ -211,6 +233,7 @@ export default function GutscheinDesignAdminPage({ params }: { params: Promise<{
         'Checkout.DesignConfig': {
           betrag: amountConfig,
           code: codeConfig,
+          ausgestelltAm: dateConfig,
           ...(qrConfig && { qr: qrConfig }),
         },
       });
@@ -240,6 +263,7 @@ export default function GutscheinDesignAdminPage({ params }: { params: Promise<{
         designConfig: {
           betrag: amountConfig,
           code: codeConfig,
+          ausgestelltAm: dateConfig,
           ...(qrConfig && { qr: qrConfig }),
         },
       });
@@ -293,15 +317,26 @@ export default function GutscheinDesignAdminPage({ params }: { params: Promise<{
 
             <Box sx={{ flex: 1, minWidth: 0 }}>
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mb: 2, flexWrap: 'wrap' }}>
+                <TextField select label="Betrag / Behandlung – Schriftart" value={amountConfig.fontFamily ?? 'Helvetica'} onChange={(event) => setAmountConfig((current) => ({ ...current, fontFamily: resolveVoucherFont(event.target.value, 'Helvetica') }))}>
+                  {VOUCHER_FONTS.map((font) => <MenuItem key={font} value={font} sx={{ fontFamily: voucherFontCSS(font, 'Helvetica') }}>{font}</MenuItem>)}
+                </TextField>
+                <TextField select label="Code – Schriftart" value={codeConfig.fontFamily ?? 'Courier'} onChange={(event) => setCodeConfig((current) => ({ ...current, fontFamily: resolveVoucherFont(event.target.value, 'Courier') }))}>
+                  {VOUCHER_FONTS.map((font) => <MenuItem key={font} value={font} sx={{ fontFamily: voucherFontCSS(font, 'Courier') }}>{font}</MenuItem>)}
+                </TextField>
+                <TextField select label="Ausgestellt am – Schriftart" value={dateConfig.fontFamily ?? 'Helvetica'} onChange={(event) => setDateConfig((current) => ({ ...current, fontFamily: resolveVoucherFont(event.target.value, 'Helvetica') }))}>
+                  {VOUCHER_FONTS.map((font) => <MenuItem key={font} value={font} sx={{ fontFamily: voucherFontCSS(font, 'Helvetica') }}>{font}</MenuItem>)}
+                </TextField>
                 <TextField label="Betrag-Größe (px)" type="number" value={amountConfig.size} onChange={(event) => setAmountConfig((current) => ({ ...current, size: Number(event.target.value) || 8 }))} slotProps={{ htmlInput: { min: 8, max: 72 } }} />
                 <TextField label="Code-Größe (px)" type="number" value={codeConfig.size} onChange={(event) => setCodeConfig((current) => ({ ...current, size: Number(event.target.value) || 8 }))} slotProps={{ htmlInput: { min: 8, max: 72 } }} />
+                <TextField label="Ausgestellt-am-Größe (px)" type="number" value={dateConfig.size} onChange={(event) => setDateConfig((current) => ({ ...current, size: Number(event.target.value) || 8 }))} slotProps={{ htmlInput: { min: 8, max: 48 } }} />
                 <TextField label="Betrag-Farbe" type="color" value={amountConfig.color} onChange={(event) => setAmountConfig((current) => ({ ...current, color: event.target.value }))} />
                 <TextField label="Code-Farbe" type="color" value={codeConfig.color} onChange={(event) => setCodeConfig((current) => ({ ...current, color: event.target.value }))} />
+                <TextField label="Ausgestellt-am-Farbe" type="color" value={dateConfig.color} onChange={(event) => setDateConfig((current) => ({ ...current, color: event.target.value }))} />
                 <TextField label="QR-Größe (px)" type="number" value={qrConfig?.size ?? 100} disabled={!qrConfig} onChange={(event) => setQrConfig((current) => current ? ({ ...current, size: Math.min(240, Math.max(48, Number(event.target.value) || 100)) }) : current)} slotProps={{ htmlInput: { min: 48, max: 240 } }} />
               </Stack>
 
-              <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>Texte und QR-Code an die gewünschte Stelle ziehen.</Typography>
-              <Box ref={previewRef} onPointerMove={handlePointerMove} onPointerUp={() => setDragging(null)} onPointerCancel={() => setDragging(null)} sx={{ position: 'relative', width: '100%', maxWidth: PDF_WIDTH, aspectRatio: `${PDF_WIDTH} / ${PDF_HEIGHT}`, mx: 'auto', overflow: 'hidden', border: previewURL ? 'none' : '2px dashed #bbb', bgcolor: '#f0f0f0' }}>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>Betrag, Code, Ausstellungsdatum und QR-Code an die gewünschte Stelle ziehen.</Typography>
+              <Box ref={previewRef} onPointerMove={handlePointerMove} onPointerUp={() => setDragging(null)} onPointerCancel={() => setDragging(null)} sx={{ position: 'relative', width: '100%', maxWidth: PDF_WIDTH, aspectRatio: `${PDF_WIDTH} / ${PDF_HEIGHT}`, mx: 'auto', overflow: 'hidden', border: previewURL ? 'none' : '2px dashed #bbb', bgcolor: '#f0f0f0', '& [data-drag-target="amount"]': { fontFamily: voucherFontCSS(amountConfig.fontFamily, 'Helvetica') }, '& [data-drag-target="code"]': { fontFamily: voucherFontCSS(codeConfig.fontFamily, 'Courier') }, '& [data-drag-target="date"]': { fontFamily: voucherFontCSS(dateConfig.fontFamily, 'Helvetica') } }}>
                 {previewURL ? <Box component="img" src={previewURL} alt="Gutschein-Design" sx={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} /> : <Typography sx={{ m: 'auto', color: '#888' }}>Laden Sie ein Designbild hoch.</Typography>}
                 {previewURL && (
                   <>
@@ -310,6 +345,9 @@ export default function GutscheinDesignAdminPage({ params }: { params: Promise<{
                     </Box>
                     <Box data-drag-target="code" onPointerDown={(event) => { event.preventDefault(); startDragging(event, 'code'); }} sx={{ position: 'absolute', left: `${(codeConfig.x / PDF_WIDTH) * 100}%`, top: `${(codeConfig.y / PDF_HEIGHT) * 100}%`, transform: 'translateX(-50%)', zIndex: 3, border: '1px dashed #1976d2', bgcolor: 'rgba(255,255,255,.8)', maxWidth: `${codeConfig.width}%`, textAlign: 'center', cursor: 'grab', touchAction: 'none', userSelect: 'none', color: codeConfig.color, fontFamily: 'monospace', fontSize: `clamp(10px, ${(codeConfig.size / PDF_WIDTH) * 100}cqw, ${codeConfig.size}px)`, fontWeight: 700, px: 1, py: 0.5, whiteSpace: 'nowrap' }}>
                       GS-XXXX-XXXX
+                    </Box>
+                    <Box data-drag-target="date" onPointerDown={(event) => { event.preventDefault(); startDragging(event, 'date'); }} sx={{ position: 'absolute', left: `${(dateConfig.x / PDF_WIDTH) * 100}%`, top: `${(dateConfig.y / PDF_HEIGHT) * 100}%`, transform: 'translateX(-50%)', zIndex: 3, border: '1px dashed #ed6c02', bgcolor: 'rgba(255,255,255,.8)', textAlign: 'center', cursor: 'grab', touchAction: 'none', userSelect: 'none', color: dateConfig.color, fontFamily: 'Arial,sans-serif', fontSize: `clamp(8px, ${(dateConfig.size / PDF_WIDTH) * 100}cqw, ${dateConfig.size}px)`, px: 1, py: 0.5, whiteSpace: 'nowrap' }}>
+                      Ausgestellt am: {new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit', timeZone: 'Europe/Berlin', year: 'numeric' }).format(new Date())}
                     </Box>
                     {qrConfig && qrPreviewURL && <Box onPointerDown={(event) => { event.preventDefault(); startDragging(event, 'qr'); }} sx={{ position: 'absolute', left: `${(qrConfig.x / PDF_WIDTH) * 100}%`, top: `${(qrConfig.y / PDF_HEIGHT) * 100}%`, width: `${(qrConfig.size / PDF_WIDTH) * 100}%`, aspectRatio: '1', zIndex: 4, border: '1px dashed #2e7d32', bgcolor: '#fff', cursor: 'grab', touchAction: 'none', userSelect: 'none' }}>
                       <Box component="img" src={qrPreviewURL} alt="QR-Code Gutscheincode" draggable={false} sx={{ display: 'block', width: '100%', height: '100%' }} />

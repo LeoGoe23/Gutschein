@@ -21,6 +21,8 @@ import AddIcon from '@mui/icons-material/Add';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import DeleteIcon from '@mui/icons-material/Delete';
 import StorefrontIcon from '@mui/icons-material/Storefront';
+import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
+import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import ArrowBackIosNewIcon from '@mui/icons-material/ArrowBackIosNew';
 import ArrowForwardIosIcon from '@mui/icons-material/ArrowForwardIos';
 import { auth } from '../../firebase';
@@ -100,8 +102,12 @@ type DemoPriceTarget = {
   variantIndex: number | null;
   name: string;
   variantName?: string;
+  description?: string;
   price: number;
+  sortOrder: number;
 };
+
+type DemoVariantEdit = { name: string; description: string };
 
 type DemoPriceOffer = { name: string; variantName?: string; description: string; price: number; sourceUrl: string; priceWarning?: string };
 type DemoPriceAnalysis = { website: string; services: DemoPriceOffer[]; scannedPages: Array<{ url: string; title: string; source: string }> };
@@ -115,6 +121,14 @@ function normalizePriceMatch(value: string) {
 
 function demoPriceTargetKey(target: DemoPriceTarget) {
   return `${target.voucherId}:${target.variantIndex === null ? 'single' : target.variantIndex}`;
+}
+
+function demoServiceOrderTargets(targets: DemoPriceTarget[]) {
+  const uniqueTargets = new Map<string, DemoPriceTarget>();
+  for (const target of targets) {
+    if (!uniqueTargets.has(target.voucherId)) uniqueTargets.set(target.voucherId, target);
+  }
+  return [...uniqueTargets.values()].sort((left, right) => left.sortOrder - right.sortOrder);
 }
 
 function exactDemoPriceTarget(offer: DemoPriceOffer, targets: DemoPriceTarget[]) {
@@ -154,6 +168,21 @@ export default function AdminDemosPage() {
   const [priceSyncSaving, setPriceSyncSaving] = useState(false);
   const [priceSyncError, setPriceSyncError] = useState('');
   const [priceSyncSuccess, setPriceSyncSuccess] = useState('');
+  const [variantEditDemoId, setVariantEditDemoId] = useState('');
+  const [variantEdits, setVariantEdits] = useState<Record<string, DemoVariantEdit>>({});
+  const [variantEditSaving, setVariantEditSaving] = useState(false);
+  const [variantEditError, setVariantEditError] = useState('');
+  const [variantEditSuccess, setVariantEditSuccess] = useState('');
+  const [serviceOrder, setServiceOrder] = useState<string[]>([]);
+  const [serviceOrderSaving, setServiceOrderSaving] = useState(false);
+  const [serviceOrderError, setServiceOrderError] = useState('');
+  const [serviceOrderSuccess, setServiceOrderSuccess] = useState('');
+  const [newServiceName, setNewServiceName] = useState('');
+  const [newServiceDescription, setNewServiceDescription] = useState('');
+  const [newServicePrice, setNewServicePrice] = useState('');
+  const [newServiceSaving, setNewServiceSaving] = useState(false);
+  const [newServiceError, setNewServiceError] = useState('');
+  const [newServiceSuccess, setNewServiceSuccess] = useState('');
   const [analyzing, setAnalyzing] = useState(false);
   const [creating, setCreating] = useState(false);
   const [resending, setResending] = useState(false);
@@ -211,6 +240,147 @@ export default function AdminDemosPage() {
     setPriceSyncProposals([]);
     setPriceSyncError('');
     setPriceSyncSuccess('');
+  };
+
+  const openVariantEditor = (demo: DemoListItem) => {
+    if (variantEditDemoId === demo.uid) {
+      setVariantEditDemoId('');
+      setVariantEditError('');
+      return;
+    }
+    setVariantEditDemoId(demo.uid);
+    setVariantEditError('');
+    setVariantEditSuccess('');
+    setServiceOrderError('');
+    setServiceOrderSuccess('');
+    setServiceOrder(demoServiceOrderTargets(demo.priceTargets).map((target) => target.voucherId));
+    setVariantEdits(Object.fromEntries(demo.priceTargets
+      .map((target) => [demoPriceTargetKey(target), {
+        name: target.variantName || target.name,
+        description: target.description || '',
+      }])));
+  };
+
+  const saveDemoVariants = async () => {
+    const demo = demoShops.find((item) => item.uid === variantEditDemoId);
+    if (!demo) return;
+    const updates = demo.priceTargets
+      .flatMap((target) => {
+        const key = demoPriceTargetKey(target);
+        const edited = variantEdits[key];
+        const currentName = target.variantName || target.name;
+        if (!edited || (edited.name === currentName && edited.description === (target.description || ''))) return [];
+        return [{
+          voucherId: target.voucherId,
+          variantIndex: target.variantIndex,
+          expectedName: currentName,
+          expectedDescription: target.description || '',
+          name: edited.name,
+          description: edited.description,
+        }];
+      });
+    if (!updates.length) {
+      setVariantEditError('Es gibt keine Änderungen zum Speichern.');
+      return;
+    }
+    if (!window.confirm(`${updates.length} Angebot(e) bzw. Variante(n) im Demo-Shop „${demo.companyName}“ aktualisieren? Preise und andere Gutscheine bleiben unverändert.`)) return;
+
+    setVariantEditSaving(true);
+    setVariantEditError('');
+    setVariantEditSuccess('');
+    try {
+      const response = await fetch(`${API_BASE}/api/admin/demos/${encodeURIComponent(demo.uid)}/variants`, {
+        method: 'POST',
+        headers: await getHeaders(),
+        body: JSON.stringify({ updates }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Demo-Varianten konnten nicht aktualisiert werden.');
+      setVariantEditSuccess(`${result.updated || updates.length} Angebot(e) bzw. Variante(n) wurden aktualisiert.`);
+      setVariantEditDemoId('');
+      setDemoListReload((current) => current + 1);
+    } catch (saveError) {
+      setVariantEditError(saveError instanceof Error ? saveError.message : 'Demo-Varianten konnten nicht aktualisiert werden.');
+    } finally {
+      setVariantEditSaving(false);
+    }
+  };
+
+  const moveDemoService = (index: number, direction: -1 | 1) => {
+    setServiceOrder((current) => {
+      const destination = index + direction;
+      if (destination < 0 || destination >= current.length) return current;
+      const reordered = [...current];
+      [reordered[index], reordered[destination]] = [reordered[destination], reordered[index]];
+      return reordered;
+    });
+  };
+
+  const saveDemoServiceOrder = async () => {
+    const demo = demoShops.find((item) => item.uid === variantEditDemoId);
+    if (!demo) return;
+    const originalOrder = demoServiceOrderTargets(demo.priceTargets).map((target) => target.voucherId);
+    if (serviceOrder.length !== originalOrder.length ||
+        serviceOrder.every((voucherId, index) => voucherId === originalOrder[index])) {
+      setServiceOrderError('Es gibt keine Änderungen an der Reihenfolge.');
+      return;
+    }
+    if (!window.confirm(`Die Reihenfolge der ${serviceOrder.length} Angebote im Demo-Shop „${demo.companyName}“ aktualisieren?`)) return;
+
+    setServiceOrderSaving(true);
+    setServiceOrderError('');
+    setServiceOrderSuccess('');
+    try {
+      const response = await fetch(`${API_BASE}/api/admin/demos/${encodeURIComponent(demo.uid)}/order`, {
+        method: 'POST',
+        headers: await getHeaders(),
+        body: JSON.stringify({ orderedVoucherIds: serviceOrder }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Demo-Angebotsreihenfolge konnte nicht aktualisiert werden.');
+      setServiceOrderSuccess(`${result.updated || serviceOrder.length} Angebote wurden neu sortiert.`);
+      setDemoListReload((current) => current + 1);
+    } catch (saveError) {
+      setServiceOrderError(saveError instanceof Error ? saveError.message : 'Demo-Angebotsreihenfolge konnte nicht aktualisiert werden.');
+    } finally {
+      setServiceOrderSaving(false);
+    }
+  };
+
+  const addDemoService = async () => {
+    const demo = demoShops.find((item) => item.uid === variantEditDemoId);
+    if (!demo) return;
+    if (!newServiceName.trim() || !newServiceDescription.trim() || !newServicePrice.trim()) {
+      setNewServiceError('Bitte gib Namen, Beschreibung und Preis für das neue Angebot ein.');
+      return;
+    }
+    if (!window.confirm(`Das Angebot „${newServiceName.trim()}“ für ${newServicePrice} € zum Demo-Shop „${demo.companyName}“ hinzufügen?`)) return;
+
+    setNewServiceSaving(true);
+    setNewServiceError('');
+    setNewServiceSuccess('');
+    try {
+      const response = await fetch(`${API_BASE}/api/admin/demos/${encodeURIComponent(demo.uid)}/services`, {
+        method: 'POST',
+        headers: await getHeaders(),
+        body: JSON.stringify({
+          name: newServiceName,
+          description: newServiceDescription,
+          price: Number(newServicePrice.replace(',', '.')),
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Demo-Angebot konnte nicht hinzugefügt werden.');
+      setNewServiceSuccess(`„${newServiceName.trim()}“ wurde als neues Angebot hinzugefügt.`);
+      setNewServiceName('');
+      setNewServiceDescription('');
+      setNewServicePrice('');
+      setDemoListReload((current) => current + 1);
+    } catch (saveError) {
+      setNewServiceError(saveError instanceof Error ? saveError.message : 'Demo-Angebot konnte nicht hinzugefügt werden.');
+    } finally {
+      setNewServiceSaving(false);
+    }
   };
 
   const analyzeDemoPrices = async () => {
@@ -566,12 +736,165 @@ export default function AdminDemosPage() {
                   <Button component={Link} href={demo.checkoutUrl} target="_blank" rel="noreferrer" size="small">Checkout öffnen</Button>
                   <Button onClick={() => void copyDemoUrl(demo.checkoutUrl)} size="small">Link kopieren</Button>
                   <Button onClick={() => openPriceSync(demo)} size="small" variant={priceSyncDemoId === demo.uid ? 'contained' : 'text'} disabled={priceSyncLoading || priceSyncSaving}>Preise abgleichen</Button>
+                  <Button onClick={() => openVariantEditor(demo)} size="small" variant={variantEditDemoId === demo.uid ? 'contained' : 'text'} disabled={variantEditSaving}>Varianten bearbeiten</Button>
                   <Button onClick={() => void deleteDemo(demo)} disabled={deleting} color="error" size="small" startIcon={<DeleteIcon />}>Löschen</Button>
                 </Stack>
               </Box>
             ))}
           </Stack>
         )}
+        {variantEditDemoId && (() => {
+          const demo = demoShops.find((item) => item.uid === variantEditDemoId);
+          if (!demo) return null;
+          const variants = demo.priceTargets;
+          const orderTargets = new Map(demoServiceOrderTargets(demo.priceTargets)
+            .map((target) => [target.voucherId, target]));
+          return (
+            <Box component="section" aria-labelledby="demo-variant-edit-heading" sx={{ mt: 2, p: { xs: 1.5, md: 2 }, bgcolor: '#f8fafc', border: '1px solid #dce2e8', borderRadius: 1 }}>
+              <Typography id="demo-variant-edit-heading" component="h3" variant="subtitle1" sx={{ fontWeight: 700, mb: 0.5 }}>
+                Varianten bearbeiten · {demo.companyName}
+              </Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+                Namen und Beschreibungen einzelner Angebote oder Varianten bearbeiten. Preise und andere Gutscheine bleiben unverändert.
+              </Typography>
+              <Paper variant="outlined" sx={{ mb: 2, p: 1.5 }}>
+                <Typography component="h4" variant="subtitle2" sx={{ fontWeight: 700, mb: 0.5 }}>
+                  Angebotsreihenfolge
+                </Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                  Die Reihenfolge entspricht der Anzeige im Checkout. Einzelne Angebote mit den Pfeilen verschieben.
+                </Typography>
+                <Stack spacing={0.5}>
+                  {serviceOrder.map((voucherId, index) => {
+                    const target = orderTargets.get(voucherId);
+                    if (!target) return null;
+                    return (
+                      <Stack key={voucherId} direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                        <Typography variant="body2" sx={{ flex: 1 }}>
+                          {index + 1}. {target.name} · {euroFormatter.format(target.price)}
+                        </Typography>
+                        <IconButton
+                          aria-label={`${target.name} nach oben`}
+                          onClick={() => moveDemoService(index, -1)}
+                          disabled={index === 0 || serviceOrderSaving}
+                          size="small"
+                        >
+                          <ArrowUpwardIcon fontSize="small" />
+                        </IconButton>
+                        <IconButton
+                          aria-label={`${target.name} nach unten`}
+                          onClick={() => moveDemoService(index, 1)}
+                          disabled={index === serviceOrder.length - 1 || serviceOrderSaving}
+                          size="small"
+                        >
+                          <ArrowDownwardIcon fontSize="small" />
+                        </IconButton>
+                      </Stack>
+                    );
+                  })}
+                </Stack>
+                {serviceOrderError && <Alert severity="error" sx={{ mt: 1 }}>{serviceOrderError}</Alert>}
+                {serviceOrderSuccess && <Alert severity="success" sx={{ mt: 1 }}>{serviceOrderSuccess}</Alert>}
+                <Button
+                  variant="outlined"
+                  onClick={() => void saveDemoServiceOrder()}
+                  disabled={serviceOrderSaving}
+                  sx={{ mt: 1 }}
+                >
+                  {serviceOrderSaving ? 'Reihenfolge wird gespeichert …' : 'Reihenfolge speichern'}
+                </Button>
+              </Paper>
+              {variants.length === 0 ? (
+                <Alert severity="info">Für diesen Demo-Shop wurden keine Dienstleistungsgutscheine gefunden.</Alert>
+              ) : (
+                <Stack spacing={1.5}>
+                  {variants.map((target) => {
+                    const key = demoPriceTargetKey(target);
+                    const isVariant = target.variantIndex !== null;
+                    const currentName = target.variantName || target.name;
+                    const edited = variantEdits[key] || { name: currentName, description: target.description || '' };
+                    return (
+                      <Paper key={key} variant="outlined" sx={{ p: 1.5 }}>
+                        <Typography variant="body2" sx={{ fontWeight: 650, mb: 1 }}>
+                          {isVariant ? `${target.name} · ${target.variantName}` : target.name} · {euroFormatter.format(target.price)}
+                        </Typography>
+                        <Stack spacing={1}>
+                          <TextField
+                            label={isVariant ? 'Variantenname' : 'Angebotsname'}
+                            value={edited.name}
+                            onChange={(event) => setVariantEdits((current) => ({ ...current, [key]: { ...edited, name: event.target.value } }))}
+                            size="small"
+                            fullWidth
+                            disabled={variantEditSaving}
+                            slotProps={{ htmlInput: { maxLength: 100 } }}
+                          />
+                          <TextField
+                            label="Beschreibung"
+                            value={edited.description}
+                            onChange={(event) => setVariantEdits((current) => ({ ...current, [key]: { ...edited, description: event.target.value } }))}
+                            size="small"
+                            fullWidth
+                            multiline
+                            minRows={3}
+                            disabled={variantEditSaving}
+                            slotProps={{ htmlInput: { maxLength: 5000 } }}
+                          />
+                        </Stack>
+                      </Paper>
+                    );
+                  })}
+                  {variantEditError && <Alert severity="error">{variantEditError}</Alert>}
+                  <Button variant="contained" onClick={() => void saveDemoVariants()} disabled={variantEditSaving} startIcon={variantEditSaving ? <CircularProgress size={18} /> : undefined} sx={{ alignSelf: { sm: 'flex-start' } }}>
+                    {variantEditSaving ? 'Varianten werden gespeichert …' : 'Änderungen speichern'}
+                  </Button>
+                </Stack>
+              )}
+              <Paper variant="outlined" sx={{ mt: 2, p: 1.5 }}>
+                <Typography component="h4" variant="subtitle2" sx={{ fontWeight: 700, mb: 1 }}>
+                  Einzelnes Angebot hinzufügen
+                </Typography>
+                <Stack spacing={1}>
+                  <TextField
+                    label="Angebotsname"
+                    value={newServiceName}
+                    onChange={(event) => setNewServiceName(event.target.value)}
+                    size="small"
+                    fullWidth
+                    disabled={newServiceSaving}
+                    slotProps={{ htmlInput: { maxLength: 100 } }}
+                  />
+                  <TextField
+                    label="Preis in Euro"
+                    value={newServicePrice}
+                    onChange={(event) => setNewServicePrice(event.target.value)}
+                    size="small"
+                    type="number"
+                    fullWidth
+                    disabled={newServiceSaving}
+                    slotProps={{ htmlInput: { min: 0.01, max: 5000, step: 0.01 } }}
+                  />
+                  <TextField
+                    label="Beschreibung"
+                    value={newServiceDescription}
+                    onChange={(event) => setNewServiceDescription(event.target.value)}
+                    size="small"
+                    fullWidth
+                    multiline
+                    minRows={5}
+                    disabled={newServiceSaving}
+                    slotProps={{ htmlInput: { maxLength: 5000 } }}
+                  />
+                  {newServiceError && <Alert severity="error">{newServiceError}</Alert>}
+                  {newServiceSuccess && <Alert severity="success">{newServiceSuccess}</Alert>}
+                  <Button variant="contained" onClick={() => void addDemoService()} disabled={newServiceSaving} startIcon={newServiceSaving ? <CircularProgress size={18} /> : undefined} sx={{ alignSelf: { sm: 'flex-start' } }}>
+                    {newServiceSaving ? 'Angebot wird hinzugefügt …' : 'Angebot hinzufügen'}
+                  </Button>
+                </Stack>
+              </Paper>
+            </Box>
+          );
+        })()}
+        {variantEditSuccess && <Alert severity="success" sx={{ mt: 1.5 }}>{variantEditSuccess}</Alert>}
         {priceSyncDemo && (
           <Box component="section" aria-labelledby="demo-price-sync-heading" sx={{ mt: 2, p: { xs: 1.5, md: 2 }, bgcolor: '#f8fafc', border: '1px solid #dce2e8', borderRadius: 1 }}>
             <Typography id="demo-price-sync-heading" component="h3" variant="subtitle1" sx={{ fontWeight: 700, mb: 0.5 }}>

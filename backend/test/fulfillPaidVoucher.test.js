@@ -4,6 +4,7 @@ const firebaseAdmin = require('../lib/firebaseAdmin');
 const stripeRuntime = require('../lib/stripeRuntime');
 const storage = require('../lib/voucherPdfStorage');
 const QRCode = require('qrcode');
+const { PDFDocument, StandardFonts } = require('pdf-lib');
 const pdfGenerator = require('../lib/generateVoucherPdf');
 const actualPdfGenerator = pdfGenerator.generateVoucherPdf;
 const previousStorageBucket = process.env.FIREBASE_STORAGE_BUCKET;
@@ -91,6 +92,7 @@ let firestore;
 let sentMail;
 let uploadCalls;
 let paymentIntent;
+let lastPdfArgs;
 const fakeAdmin = {
   firestore: () => firestore,
 };
@@ -107,7 +109,12 @@ storage.uploadVoucherPdf = async (_pdf, _code, options) => {
   uploadCalls.push(options);
   return { downloadURL: 'https://storage.test/voucher.pdf', delete: async () => {} };
 };
-const mockedPdfGenerator = async ({ voucherCode }) => Buffer.from(`%PDF-1.4 ${voucherCode}`);
+let useActualPdfGenerator = false;
+const mockedPdfGenerator = async (args) => {
+  if (useActualPdfGenerator) return actualPdfGenerator(args);
+  lastPdfArgs = args;
+  return Buffer.from(`%PDF-1.4 ${args.voucherCode}`);
+};
 pdfGenerator.generateVoucherPdf = mockedPdfGenerator;
 require('nodemailer').createTransport = () => ({
   verify() {},
@@ -124,12 +131,14 @@ require('nodemailer').createTransport = () => ({
 const { fulfillPaidVoucher, getPaymentFulfillmentStatus } = require('../lib/fulfillPaidVoucher');
 
 beforeEach(() => {
+  useActualPdfGenerator = false;
   shopData.isDemo = false;
   shopData.email = '';
   firestore = createFirestoreDouble(shopData);
   firestore.documents.set('users/shop-user-1', shopData);
   sentMail = { messages: [], failNext: false };
   uploadCalls = [];
+  lastPdfArgs = null;
   paymentIntent = {
     id: 'pi_sandboxtest',
     status: 'succeeded',
@@ -161,6 +170,8 @@ test('ignores paid Stripe events for demo shops without issuing vouchers or emai
 test('fulfills once and exposes the download only after the webhook sends email', async () => {
   const result = await fulfillPaidVoucher(paymentIntent.id);
   assert.equal(result.status, 'sent');
+  assert.ok(lastPdfArgs.issuedAt instanceof Date);
+  assert.equal(lastPdfArgs.issuedAt.toISOString(), [...firestore.documents.values()].find((value) => value.paymentIntentId === paymentIntent.id).createdAt);
   assert.equal(sentMail.messages.length, 1);
   assert.equal(firestore.documents.size, 8);
 
@@ -174,6 +185,57 @@ test('fulfills once and exposes the download only after the webhook sends email'
   assert.equal(repeated.voucherCode, result.voucherCode);
   assert.equal(sentMail.messages.length, 1);
   assert.equal(uploadCalls.length, 1);
+});
+
+test('fulfills a paid voucher using the PDF design in the email attachment', async (context) => {
+  const template = await PDFDocument.create();
+  const page = template.addPage([595, 842]);
+  const font = await template.embedFont(StandardFonts.Helvetica);
+  page.drawText('Original template', { x: 50, y: 780, font, size: 12 });
+  const templateBytes = await template.save();
+  context.mock.method(globalThis, 'fetch', async () => new Response(templateBytes, { headers: { 'content-type': 'application/pdf' } }));
+  shopData.Checkout.GutscheinDesignURL = 'https://firebasestorage.googleapis.com/v0/b/test-bucket/o/design.pdf?token=test';
+  shopData.Checkout.DesignConfig = { betrag: { x: 297, y: 400, size: 20 }, code: { x: 297, y: 600, size: 18 } };
+  useActualPdfGenerator = true;
+
+  try {
+    const result = await fulfillPaidVoucher(paymentIntent.id);
+    assert.equal(result.status, 'sent');
+    assert.equal(uploadCalls.length, 1);
+    assert.equal(sentMail.messages.length, 1);
+    const attachment = sentMail.messages[0].attachments[0].content;
+    const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+    const document = await pdfjs.getDocument({ data: new Uint8Array(attachment), useSystemFonts: true }).promise;
+    try {
+      assert.equal(document.numPages, 1);
+      const text = (await (await document.getPage(1)).getTextContent()).items.map(item => item.str || '').join(' ');
+      assert.match(text, /Original template/);
+      assert.ok(text.includes(result.voucherCode));
+    } finally {
+      await document.destroy();
+    }
+  } finally {
+    useActualPdfGenerator = false;
+    shopData.Checkout.GutscheinDesignURL = '';
+    delete shopData.Checkout.DesignConfig;
+  }
+});
+
+test('sends the paid voucher with the standard design when the PDF design is invalid', async (context) => {
+  context.mock.method(globalThis, 'fetch', async () => new Response('invalid pdf', { headers: { 'content-type': 'application/pdf' } }));
+  shopData.Checkout.GutscheinDesignURL = 'https://firebasestorage.googleapis.com/v0/b/test-bucket/o/design.pdf?token=test';
+  useActualPdfGenerator = true;
+
+  try {
+    const result = await fulfillPaidVoucher(paymentIntent.id);
+    assert.equal(result.status, 'sent');
+    assert.equal(sentMail.messages.length, 1);
+    assert.equal(uploadCalls.length, 1);
+    assert.match(sentMail.messages[0].attachments[0].content.toString('latin1'), /^%PDF-/);
+  } finally {
+    useActualPdfGenerator = false;
+    shopData.Checkout.GutscheinDesignURL = '';
+  }
 });
 
 test('retries email with the same voucher and link after a transient SMTP failure', async () => {
@@ -205,7 +267,7 @@ test('sends the congratulations notification to the shop account email', async (
 
 test('sends the paid voucher when configured QR generation fails', async () => {
   const originalToBuffer = QRCode.toBuffer;
-  pdfGenerator.generateVoucherPdf = actualPdfGenerator;
+  useActualPdfGenerator = true;
   shopData.Checkout.DesignConfig = { qr: { x: 120, y: 240, size: 100 } };
   QRCode.toBuffer = async () => { throw new Error('QR encoder unavailable'); };
 
@@ -221,7 +283,7 @@ test('sends the paid voucher when configured QR generation fails', async () => {
     assert.doesNotMatch(sentMail.messages[0].attachments[0].content.toString('latin1'), /\/Subtype\s*\/Image/);
   } finally {
     QRCode.toBuffer = originalToBuffer;
-    pdfGenerator.generateVoucherPdf = mockedPdfGenerator;
+    useActualPdfGenerator = false;
     delete shopData.Checkout.DesignConfig;
   }
 });

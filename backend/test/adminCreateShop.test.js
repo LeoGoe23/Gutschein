@@ -148,6 +148,7 @@ test('creates an auth account and a complete shop document with a reset link', a
 
   const shop = users.get(result.body.uid);
   assert.equal(shop.registrationFinished, true);
+  assert.deepEqual(Object.keys(shop.Einnahmen.monatlich), [new Date().toISOString().slice(0, 7)]);
   assert.equal(shop.isAdmin, false);
   assert.equal(shop.slug, result.body.slug);
   assert.equal(shop.Provision, 0.08);

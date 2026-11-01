@@ -16,7 +16,53 @@ bun dev
 
 Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
 
+The existing homepage remains at `/`. The separate redesign preview is available
+at [`/Starttest`](http://localhost:3000/Starttest); its page, styles and animation
+components live in `app/Starttest/`. The preview is marked `noindex, nofollow`.
+
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+
+Unter „Meine Gutscheine“ (`/profil/gutscheine`) werden Angebots- und
+Variantenbeschreibungen angezeigt. Mit „Bearbeiten“ lassen sich die Texte ändern;
+„Speichern“ übernimmt sie in die Checkout-Konfiguration, „Abbrechen“ verwirft sie.
+Die Admin-Dev-Vorschau bleibt schreibgeschützt.
+
+Im Gutschein Editor (`/profil/selbstdesign`) wird das aktuelle Checkout-Bild als
+Vorschau angezeigt. „Bild ändern“ speichert das neue Bild unter `Checkout.BildURL`;
+das PDF-Gutscheinmotiv bleibt unverändert.
+Darunter wird das gespeicherte Motiv aus `Checkout.GutscheinDesignURL` angezeigt,
+klar getrennt vom Checkout-Bild und ohne individuelle Kaufdaten. Nicht als Bild
+darstellbare Vorlagen können über „Gutscheinmotiv öffnen“ aufgerufen werden.
+„Testgutschein herunterladen“ lädt über die authentifizierte Backend-Route
+`POST /api/gutscheine/shop-preview-pdf` eine PDF mit 50 € Beispielwert und
+`TEST-VORSCHAU`. Inhaber dürfen ihren eigenen Shop, Admins auch andere Shops
+prüfen (einschließlich der schreibgeschützten Dev-Vorschau). Die Route nutzt
+denselben PDF-Renderer wie der Kundenkauf, ohne Zahlung, Speicherung oder E-Mail.
+Der Testcode ist nicht einlösbar; Fehler beim Laden eigener Vorlagen werden
+angezeigt, statt unbemerkt ein anderes Motiv zu verwenden.
+
+Im Admin-Design-Editor kann für Betrag/Behandlung, Code und Ausstellungsdatum
+jeweils Helvetica, Times, Courier oder Clear Sans gewählt werden. Die Auswahl wird als
+`fontFamily` im jeweiligen Feld von `Checkout.DesignConfig` gespeichert.
+Editor und lokaler PDF-Export nutzen entsprechende Systemschriften; der
+Backend-Renderer bettet die PDF-Standardschriften ein (Betrag und Code fett,
+Datum normal). Die Auswahl gilt für eigene Bild- und PDF-Vorlagen sowie
+Testdownloads und Kunden-PDFs. Ohne Auswahl bleiben die bisherigen Schriften
+erhalten. Bereits im Motiv enthaltene Schrift wird nicht verändert.
+Clear Sans Regular und Bold liegen lokal in `public/fonts/clear-sans` und im
+Backend unter `assets/fonts/clear-sans`, einschließlich Apache-2.0-Lizenz.
+Quelle: Intel Clear Sans, Revision `1993725b24a36af21e7ebaa8977103983b608572`.
+Bei Kunden-PDFs werden die benötigten Schriftzeichen aus den TTF-Dateien
+eingebettet (auch bei PDF-Vorlagen); Empfänger benötigen keine installierte
+Schrift und keine Verbindung zu einem externen Schriftanbieter. Der lokale
+Bild-PDF-Export wartet vor dem Rendern auf beide Schriftschnitte.
+Bei echten Käufen nutzt der Backend-Renderer für unbekannte, fehlende, defekte
+oder nicht ladbare Schriften Helvetica Bold für Betrag/Behandlung, Courier Bold
+für den Code und Helvetica für das Datum. Das vorhandene Motiv und die
+Textkonfiguration bleiben erhalten; der Fehler wird geloggt. Die gespeicherte
+Schriftauswahl wird nicht überschrieben. Testdownloads und strikte
+PDF-Regeneration zeigen stattdessen einen Fehler, damit Konfigurations- oder
+Deploymentprobleme sichtbar bleiben.
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 

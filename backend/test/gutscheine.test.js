@@ -112,9 +112,10 @@ async function requestRoute(context) {
     server.close(resolve);
     server.closeAllConnections();
   }));
-  return async (path, body, { admin = true } = {}) => {
+  return async (path, body, { admin = true, token } = {}) => {
     const headers = { 'Content-Type': 'application/json' };
     if (admin) headers.Authorization = 'Bearer admin-test';
+    if (token) headers.Authorization = `Bearer ${token}`;
     const response = await fetch(`http://127.0.0.1:${server.address().port}/api/gutscheine${path}`, {
       method: 'POST',
       headers,
@@ -149,6 +150,71 @@ const pdfRequest = {
   pdfBuffer: Buffer.from('%PDF-1.4 test').toString('base64'),
 };
 
+function setPreviewShops(shops) {
+  const originalCollection = firestore.collection.bind(firestore);
+  firestore.collection = name => {
+    if (name !== 'users') return originalCollection(name);
+    return {
+      doc: id => ({
+        get: async () => ({ exists: Object.hasOwn(shops, id), data: () => shops[id] }),
+      }),
+    };
+  };
+}
+
+test('shop preview downloads a real PDF for its owner without sales, storage or mail', async (context) => {
+  setPreviewShops({ owner: { Checkout: { Unternehmensname: 'Owner Shop' } } });
+  const request = await requestRoute(context);
+  const result = await request('/shop-preview-pdf', { shopId: 'owner' }, { token: 'owner' });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.subarray(0, 5).toString(), '%PDF-');
+  const pdf = await require('pdf-lib').PDFDocument.load(result.body);
+  assert.equal(pdf.getPageCount(), 1);
+  assert.equal(firestore.documents.size, 0);
+  assert.equal(uploadedPdfs.size, 0);
+  assert.equal(sentMessages.length, 0);
+});
+
+test('shop preview enforces authentication and ownership but allows admin previews', async (context) => {
+  const shop = { Checkout: { GutscheinDesignURL: 'saved-design' } };
+  setPreviewShops({ owner: shop, outsider: {}, operator: { isAdmin: true } });
+  let rendered;
+  context.mock.method(require('../lib/generateVoucherPdf'), 'generateVoucherPdf', async input => {
+    rendered = input;
+    return Buffer.from('%PDF-preview');
+  });
+  const request = await requestRoute(context);
+  const body = { shopId: 'owner', voucherCode: 'GS-FAKE', amountInCents: 999999 };
+  assert.equal((await request('/shop-preview-pdf', body, { admin: false })).status, 401);
+  assert.equal((await request('/shop-preview-pdf', body, { token: 'outsider' })).status, 403);
+  assert.equal((await request('/shop-preview-pdf', body, { token: 'missing' })).status, 403);
+  assert.equal((await request('/shop-preview-pdf', { shopId: 'bad/path' }, { token: 'owner' })).status, 400);
+  assert.equal((await request('/shop-preview-pdf', { shopId: 'missing' }, { token: 'operator' })).status, 404);
+  assert.equal(rendered, undefined);
+  assert.equal((await request('/shop-preview-pdf', body, { token: 'operator' })).status, 200);
+  assert.equal(rendered.shopData, shop);
+  assert.equal(rendered.purchase.amountInCents, 5000);
+  assert.equal(rendered.voucherCode, 'TEST-VORSCHAU');
+  assert.equal(rendered.requireDesign, true);
+  assert.equal(firestore.documents.size, 0);
+  assert.equal(uploadedPdfs.size, 0);
+  assert.equal(sentMessages.length, 0);
+});
+
+test('shop preview surfaces template generation errors without storing or mailing', async (context) => {
+  setPreviewShops({ owner: { Checkout: {} } });
+  context.mock.method(require('../lib/generateVoucherPdf'), 'generateVoucherPdf', async () => {
+    throw Object.assign(new Error('Vorlage konnte nicht geladen werden.'), { statusCode: 422 });
+  });
+  const request = await requestRoute(context);
+  const result = await request('/shop-preview-pdf', { shopId: 'owner' }, { token: 'owner' });
+  assert.equal(result.status, 422);
+  assert.equal(result.body.error, 'Vorlage konnte nicht geladen werden.');
+  assert.equal(firestore.documents.size, 0);
+  assert.equal(uploadedPdfs.size, 0);
+  assert.equal(sentMessages.length, 0);
+});
+
 test('admin PDF uses the live purchase resolver and renderer without storing or mailing', async (context) => {
   const shopData = { Checkout: { Freibetrag: true, Unternehmensname: 'Live Shop', DesignConfig: { code: { y: 700 } } } };
   setShopForSlug('test-shop', shopData);
@@ -177,6 +243,49 @@ test('admin PDF rejects unauthenticated requests and prices differing from live 
   assert.equal((await request('/admin-pdf', body, { admin: false })).status, 401);
   assert.equal((await request('/admin-pdf', body)).status, 400);
   assert.equal(firestore.documents.size, 0);
+  assert.equal(sentMessages.length, 0);
+});
+
+test('admin regenerates an existing voucher without writing or mailing', async (context) => {
+  const shop = { Checkout: { Unternehmensname: 'Test Shop' } };
+  const sale = { gutscheinCode: 'GS-0F2A656A34', betrag: 85, kaufdatum: '2026-10-28T08:44:19.687Z' };
+  const payment = { slug: 'test-shop', voucherKind: 'service', voucherTitle: 'Postnatale Massage - 60 Minuten' };
+  let linkDocuments = [{ data: () => ({ slug: 'test-shop', dienstleistung: 'Alte Massage' }) }];
+  setShopForSlug('test-shop', shop);
+  const previousCollection = firestore.collection.bind(firestore);
+  firestore.collection = name => {
+    if (name === 'shops') return { doc: slug => ({ collection: collectionName => ({ doc: id => ({ get: async () => ({ exists: slug === 'test-shop' && collectionName === 'verkaufte_gutscheine' && id === 'sale-1', data: () => sale }) }) }) }) };
+    if (name === 'gutscheinZahlungen') return { where: () => ({ limit: () => ({ get: async () => ({ docs: [{ data: () => payment }] }) }) }) };
+    if (name === 'gutscheinLinks') return { where: () => ({ limit: () => ({ get: async () => ({ docs: linkDocuments }) }) }) };
+    return previousCollection(name);
+  };
+  let rendered;
+  context.mock.method(require('../lib/generateVoucherPdf'), 'generateVoucherPdf', async input => {
+    rendered = input;
+    return Buffer.from('%PDF-regenerated');
+  });
+  const request = await requestRoute(context);
+  const body = { slug: 'test-shop', voucherId: 'sale-1', amountInCents: 999999, voucherCode: 'GS-FAKE', voucherTitle: 'Manipulated' };
+  assert.equal((await request('/admin-regenerate-pdf', body, { admin: false })).status, 401);
+  const result = await request('/admin-regenerate-pdf', body);
+  assert.equal(result.status, 200);
+  assert.equal(result.body.toString(), '%PDF-regenerated');
+  assert.equal(rendered.voucherCode, sale.gutscheinCode);
+  assert.equal(rendered.purchase.amountInCents, 8500);
+  assert.equal(rendered.purchase.voucherTitle, payment.voucherTitle);
+  assert.equal(rendered.issuedAt.toISOString(), sale.kaufdatum);
+  assert.equal(rendered.requireDesign, true);
+  assert.equal((await request('/admin-regenerate-pdf', { ...body, voucherId: 'missing' })).status, 404);
+  payment.slug = 'another-shop';
+  assert.equal((await request('/admin-regenerate-pdf', body)).status, 409);
+  payment.slug = 'test-shop';
+  delete payment.voucherKind;
+  assert.equal((await request('/admin-regenerate-pdf', body)).status, 200);
+  assert.equal(rendered.purchase.voucherTitle, 'Alte Massage');
+  linkDocuments = [];
+  assert.equal((await request('/admin-regenerate-pdf', body)).status, 422);
+  assert.equal(firestore.documents.size, 0);
+  assert.equal(uploadedPdfs.size, 0);
   assert.equal(sentMessages.length, 0);
 });
 

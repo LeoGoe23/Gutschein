@@ -259,6 +259,17 @@ export default function GutscheinePage() {
                 sx={{ mb: 1.5 }}
               />
 
+              <TextField
+                label="Gutschein-Beschreibung"
+                value={service.beschreibung || ''}
+                disabled={!edit || isReadonlyView}
+                onChange={(e) => handleChange('beschreibung', e.target.value, key)}
+                fullWidth
+                multiline
+                minRows={3}
+                sx={{ mb: 1.5 }}
+              />
+
               {varianten.length === 0 && (
                 <Box sx={{ display: 'grid', gridTemplateColumns: '1fr', gap: 1, mb: 1.5 }}>
                   <TextField
@@ -318,6 +329,16 @@ export default function GutscheinePage() {
                           <DeleteIcon />
                         </IconButton>
                       )}
+                      <TextField
+                        label="Varianten-Beschreibung"
+                        value={variante.beschreibung || ''}
+                        disabled={!edit || isReadonlyView}
+                        onChange={(e) => updateVariante(key, vIndex, 'beschreibung', e.target.value)}
+                        fullWidth
+                        multiline
+                        minRows={3}
+                        sx={{ gridColumn: '1 / -1' }}
+                      />
                     </Box>
                   ))}
 

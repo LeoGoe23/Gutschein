@@ -3,10 +3,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Alert, Box, Button, CircularProgress, FormControl, InputLabel, MenuItem, Paper,
-  Select, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography,
+  Select, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
+  TextField, ToggleButton, ToggleButtonGroup, Typography,
 } from '@mui/material';
 import { collection, getDocs } from 'firebase/firestore';
 import PreviewIcon from '@mui/icons-material/Preview';
+import DownloadIcon from '@mui/icons-material/Download';
 import { auth, db } from '../../firebase';
 import { saveSoldGutscheinToShop } from '../../checkout/lib/checkoutPersistence';
 
@@ -31,6 +33,7 @@ type ShopOption = {
   dienstleistungen: ServiceOption[];
 };
 type CreateSuccess = { gutscheinCode: string; downloadLink?: string; mode: 'send' | 'print' };
+type SoldVoucher = { id: string; code: string; amount: number; remaining: number; soldAt: string; service: string; redeemed: boolean };
 
 function extractServices(value: unknown): ServiceOption[] {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
@@ -97,6 +100,11 @@ export default function AdminCreateGutscheinPage() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState<CreateSuccess | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [soldVouchers, setSoldVouchers] = useState<SoldVoucher[]>([]);
+  const [loadingSoldVouchers, setLoadingSoldVouchers] = useState(false);
+  const [soldVoucherError, setSoldVoucherError] = useState('');
+  const [regeneratingVoucherId, setRegeneratingVoucherId] = useState<string | null>(null);
+  const [soldVoucherSearch, setSoldVoucherSearch] = useState('');
 
   useEffect(() => {
     return () => { if (previewUrl) URL.revokeObjectURL(previewUrl); };
@@ -143,6 +151,84 @@ export default function AdminCreateGutscheinPage() {
   }, []);
 
   const selectedShop = shops.find((shop) => shop.id === selectedShopId) || null;
+  const selectedShopSlug = selectedShop?.slug || '';
+  useEffect(() => {
+    let active = true;
+    if (!selectedShopSlug) return;
+    const loadSoldVouchers = async () => {
+      setLoadingSoldVouchers(true);
+      setSoldVouchers([]);
+      setSoldVoucherError('');
+      try {
+        const snapshot = await getDocs(collection(db, 'shops', selectedShopSlug, 'verkaufte_gutscheine'));
+        if (!active) return;
+        const vouchers = snapshot.docs.map(voucherDoc => {
+          const voucher = voucherDoc.data();
+          const soldAt = typeof voucher.kaufdatum === 'string'
+            ? voucher.kaufdatum
+            : voucher.kaufdatum?.toDate?.().toISOString() || '';
+          const amount = Number(voucher.betrag) || 0;
+          const remaining = voucher.restbetrag === undefined || voucher.restbetrag === null
+            ? amount
+            : Number(voucher.restbetrag);
+          return {
+            id: voucherDoc.id,
+            code: String(voucher.gutscheinCode || ''),
+            amount,
+            remaining: Number.isFinite(remaining) ? Math.max(0, Math.min(amount, remaining)) : amount,
+            soldAt,
+            service: typeof voucher.dienstleistung === 'string' ? voucher.dienstleistung : '',
+            redeemed: voucher.eingeloest === true,
+          };
+        });
+        setSoldVouchers(vouchers.sort((first, second) => second.soldAt.localeCompare(first.soldAt)));
+      } catch (loadError) {
+        console.error('Verkaufte Gutscheine konnten nicht geladen werden:', loadError);
+        if (active) setSoldVoucherError('Verkaufte Gutscheine konnten nicht geladen werden.');
+      } finally {
+        if (active) setLoadingSoldVouchers(false);
+      }
+    };
+    void loadSoldVouchers();
+    return () => { active = false; };
+  }, [selectedShopSlug]);
+
+  const regenerateVoucher = async (voucher: SoldVoucher) => {
+    if (!selectedShopSlug || regeneratingVoucherId) return;
+    if ((voucher.redeemed || voucher.remaining < voucher.amount) && !window.confirm(
+      'Dieser Gutschein ist bereits ganz oder teilweise eingelöst. Das PDF zeigt den ursprünglichen Wert; der Einlösestatus bleibt unverändert. PDF trotzdem erstellen?'
+    )) return;
+    setRegeneratingVoucherId(voucher.id);
+    setSoldVoucherError('');
+    try {
+      const currentUser = auth.currentUser;
+      if (!currentUser) throw new Error('Bitte melden Sie sich erneut im Admin-Bereich an.');
+      const idToken = await currentUser.getIdToken();
+      const response = await fetch(`${API_BASE}/api/gutscheine/admin-regenerate-pdf`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${idToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ slug: selectedShopSlug, voucherId: voucher.id }),
+      });
+      if (!response.ok) {
+        const result = await response.json().catch(() => ({}));
+        throw new Error(result.error || 'Gutschein-PDF konnte nicht neu generiert werden.');
+      }
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `Gutschein_${voucher.code}.pdf`;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (regenerationError) {
+      console.error('Gutschein konnte nicht neu generiert werden:', regenerationError);
+      setSoldVoucherError(regenerationError instanceof Error ? regenerationError.message : 'Gutschein konnte nicht neu generiert werden.');
+    } finally {
+      setRegeneratingVoucherId(null);
+    }
+  };
+
   const selectedService = useMemo(
     () => selectedShop?.dienstleistungen.find((service) => service.id === selectedServiceId) || null,
     [selectedShop, selectedServiceId]
@@ -273,6 +359,7 @@ export default function AdminCreateGutscheinPage() {
             <InputLabel id="manual-voucher-shop-label">Shop auswählen</InputLabel>
             <Select labelId="manual-voucher-shop-label" label="Shop auswählen" value={selectedShopId} onChange={(event) => {
               setPreviewUrl(null);
+              setSoldVoucherSearch('');
               const nextShopId = event.target.value;
               const nextShop = shops.find((shop) => shop.id === nextShopId);
               setSelectedShopId(nextShopId);
@@ -338,6 +425,51 @@ export default function AdminCreateGutscheinPage() {
             </>
           )}
         </Paper>
+        {selectedShop && (
+          <Box sx={{ mt: 4 }}>
+            <Typography variant="h5" sx={{ fontWeight: 700, mb: 2 }}>Verkaufte Gutscheine</Typography>
+            <TextField
+              label="Gutscheincode suchen"
+              size="small"
+              value={soldVoucherSearch}
+              onChange={event => setSoldVoucherSearch(event.target.value)}
+              sx={{ mb: 2, width: { xs: '100%', sm: 300 } }}
+            />
+            {soldVoucherError && <Alert severity="error" sx={{ mb: 2 }}>{soldVoucherError}</Alert>}
+            {loadingSoldVouchers ? <CircularProgress size={24} /> : soldVouchers.length === 0 ? (
+              <Typography color="text.secondary">Keine verkauften Gutscheine gefunden.</Typography>
+            ) : (
+              <TableContainer component={Paper} variant="outlined">
+                <Table size="small" sx={{ minWidth: 650 }}>
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>Gutscheincode</TableCell>
+                      <TableCell>Verkauft am</TableCell>
+                      <TableCell>Gutschein / Wert</TableCell>
+                      <TableCell>Status</TableCell>
+                      <TableCell align="right">PDF</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {soldVouchers.filter(voucher => voucher.code.toLowerCase().includes(soldVoucherSearch.trim().toLowerCase())).map(voucher => (
+                      <TableRow key={voucher.id}>
+                        <TableCell>{voucher.code}</TableCell>
+                        <TableCell>{voucher.soldAt ? new Date(voucher.soldAt).toLocaleDateString('de-DE') : '–'}</TableCell>
+                        <TableCell>{voucher.service && <>{voucher.service}<br /></>}{new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(voucher.amount)}</TableCell>
+                        <TableCell>{voucher.redeemed ? 'Eingelöst' : voucher.remaining < voucher.amount ? `Teilweise, Rest ${new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(voucher.remaining)}` : 'Offen'}</TableCell>
+                        <TableCell align="right">
+                          <Button size="small" startIcon={<DownloadIcon />} disabled={Boolean(regeneratingVoucherId)} onClick={() => void regenerateVoucher(voucher)} sx={{ textTransform: 'none', whiteSpace: 'nowrap' }}>
+                            {regeneratingVoucherId === voucher.id ? 'Wird erstellt …' : 'PDF neu generieren'}
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            )}
+          </Box>
+        )}
       </Box>
     </Box>
   );

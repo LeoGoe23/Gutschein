@@ -1,6 +1,6 @@
 const express = require('express');
 const { getFirebaseAdmin } = require('../lib/firebaseAdmin');
-const { createLiveStripeClient } = require('../lib/stripeRuntime');
+const { createLiveStripeClient, createStripeClient } = require('../lib/stripeRuntime');
 const { getStripeMonthlyApplicationFees, getStripeMonthlyFees } = require('../lib/stripeMonthlyFees');
 const { generateMonthlySettlementPdf, monthPeriod, reserveMonthlyInvoice } = require('../lib/monthlySettlement');
 
@@ -24,7 +24,8 @@ function getMerchantAddress(account, shop) {
 
 function createStripeFeesRouter({
   firebaseAdminProvider = getFirebaseAdmin,
-  stripeFactory = createLiveStripeClient,
+  stripeFactory = createStripeClient,
+  settlementStripeFactory = createLiveStripeClient,
 } = {}) {
   const router = express.Router();
 
@@ -83,8 +84,8 @@ function createStripeFeesRouter({
           error: 'Das verbundene Stripe-Konto ist im aktuellen Sandbox-/Live-Modus nicht verfügbar.',
         });
       }
-      if (/Stripe-Live-Schlüssel fehlt/.test(error.message || '')) {
-        return res.status(503).json({ error: 'Der Live-Stripe-Schlüssel ist im lokalen Backend nicht konfiguriert.' });
+      if (/Stripe-(Sandbox|Live)-Schlüssel fehlt/.test(error.message || '')) {
+        return res.status(503).json({ error: 'Der Stripe-Schlüssel für den aktiven Modus ist im Backend nicht konfiguriert.' });
       }
       console.error('Stripe-Gebühren konnten nicht geladen werden:', error.message);
       return res.status(502).json({
@@ -139,7 +140,7 @@ function createStripeFeesRouter({
       const statementRef = firestore.collection('shops').doc(shopSlug).collection('abrechnungen').doc(month);
       let statementSnapshot = await statementRef.get();
       let statement = statementSnapshot.exists ? statementSnapshot.data() : null;
-      const stripe = stripeFactory();
+      const stripe = settlementStripeFactory();
 
       if (!statement) {
         const [feesByMonth, applicationFeesByMonth, stripeAccount] = await Promise.all([

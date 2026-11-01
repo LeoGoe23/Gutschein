@@ -53,7 +53,7 @@ async function startServer({ firestore, stripe }) {
     auth: () => ({ verifyIdToken: async () => ({ uid: 'shop-user' }) }),
     firestore: () => firestore,
   };
-  app.use('/fees', createStripeFeesRouter({ firebaseAdminProvider: () => admin, stripeFactory: () => stripe }));
+  app.use('/fees', createStripeFeesRouter({ firebaseAdminProvider: () => admin, settlementStripeFactory: () => stripe }));
   const server = app.listen(0, '127.0.0.1');
   await new Promise(resolve => server.once('listening', resolve));
   const address = server.address();

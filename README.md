@@ -1,5 +1,33 @@
 # Gutschein
 
+## Lokale Entwicklung
+
+Einmalig im Projektverzeichnis die Abhängigkeiten installieren:
+
+```bash
+npm install
+npm --prefix marketing install
+npm --prefix backend install
+```
+
+Danach startet ein gemeinsamer Befehl beide Entwicklungsserver:
+
+```bash
+npm run dev
+```
+
+Frontend: http://localhost:3000, Backend: http://localhost:8080.
+Der gemeinsame Start setzt die passende Backend-Adresse für das Frontend.
+Die vorhandenen Firebase-/Stripe-/Mail-Einstellungen bleiben erforderlich.
+Zuvor einzeln gestartete Entwicklungsserver beenden, damit die Ports frei sind.
+Mit Ctrl+C werden beide Server beendet; beendet sich einer, wird auch der andere
+gestoppt. Einzelstarts sind mit `npm run dev:frontend` und
+`npm run dev:backend` möglich. Die Startbefehle verwenden die macOS-/Unix-Shell.
+Dies betrifft nur die lokale Entwicklung, nicht die Live-Deployments.
+Die monatliche Stripe-Gebührenanzeige nutzt denselben aktiven Sandbox-/Live-Modus
+wie der lokale Checkout (`STRIPE_TEST_MODE`). Die finale Monatsabrechnung
+verwendet weiterhin ausdrücklich den Live-Stripe-Client.
+
 ## Gutscheinregister in Firestore
 
 Das aktive `backend` speichert neue Gutscheine aus `POST /api/gutscheine` und
@@ -29,6 +57,11 @@ Automatische Application Default Credentials werden ebenfalls unterstuetzt.
 Zugangsdaten nicht ins Repository einchecken.
 
 Die Admin-Funktion `/admin/demos` benötigt `OPENROUTER_API_KEY` als Fly-Secret für die Websiteanalyse und Bildauswahl. Sie durchsucht `robots.txt`, Sitemap-Dateien und passende interne Links derselben Domain und prüft bis zu zwölf HTML-Preis-/Leistungsseiten sowie bis zu vier Preislisten-PDFs (auch CMS-Downloads ohne `.pdf`-Endung). Schema.org-/JSON-LD- und Microdata-Preise werden direkt extrahiert und mit KI-Funden zusammengeführt. Erkannte Angebote müssen im Admin geprüft und bestätigt werden; fehlende Angebote können manuell ergänzt werden, bevor sie als Dienstleistungsgutscheine gespeichert werden. Standardmodell ist `anthropic/claude-haiku-5.5`; `OPENROUTER_MODEL` kann es überschreiben. Ohne den Schlüssel bleiben alle bestehenden Shop- und Checkout-Abläufe unverändert; die Analyse antwortet mit einem Konfigurationshinweis.
+
+Bei vorhandenen Demo-Shops lassen sich Angebotsnamen und -beschreibungen gezielt ändern sowie die Checkout-Reihenfolge der Dienstleistungsangebote sortieren, ohne Preise oder andere Gutscheinarten anzupassen.
+
+Neue Shops und Demo-Shops speichern Monatsstatistiken unter `Einnahmen.monatlich`
+mit Schlüsseln im Format `YYYY-MM` (UTC), passend zu Verkaufsstatistik und Monatsabrechnung.
 
 Die Collections `gutscheinRegister` und `gutscheinZahlungen` muessen in den
 bestehenden Firestore-Regeln gegen Client-Schreibzugriffe und unberechtigte

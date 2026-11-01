@@ -134,3 +134,34 @@ test('does not allow a shop user to request another shop\'s Stripe fees', async 
   const response = await request('/fees/monthly?fromMonth=2025-01&shopUserId=shop-target', 'shop-token');
   assert.equal(response.status, 403);
 });
+
+test('monthly fees use the active Stripe mode without calling the live settlement client', async (t) => {
+  const { createStripeClient } = require('../lib/stripeRuntime');
+  const requestedKeys = [];
+  let requestedAccount;
+  const { server, request } = await startServer({
+    firebaseAdminProvider: createAdmin(),
+    stripeFactory: () => createStripeClient({
+      STRIPE_TEST_MODE: 'true',
+      STRIPE_TEST_SECRET_KEY: 'sk_test_example',
+      STRIPE_SECRET_KEY: 'sk_live_example',
+    }, key => {
+      requestedKeys.push(key);
+      return {
+        balanceTransactions: {
+          async list(_params, options) {
+            requestedAccount = options.stripeAccount;
+            return { data: [], has_more: false };
+          },
+        },
+        applicationFees: { async list() { return { data: [], has_more: false }; } },
+      };
+    }),
+    settlementStripeFactory: () => { throw new Error('Live settlement client must not be used.'); },
+  });
+  t.after(() => server.close());
+  const response = await request('/fees/monthly?fromMonth=2025-01', 'shop-token');
+  assert.equal(response.status, 200);
+  assert.deepEqual(requestedKeys, ['sk_test_example']);
+  assert.equal(requestedAccount, 'acct_shop123');
+});

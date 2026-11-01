@@ -247,7 +247,12 @@ async function fulfillPaidVoucher(paymentIntentId, eventAccountId = '', expected
   if (busy) throw fulfillmentError('Diese Zahlung wird bereits verarbeitet.', 503);
 
   try {
-    const pdf = await generateVoucherPdf({ shopData, purchase, voucherCode: reservation.voucherCode });
+    const pdf = await generateVoucherPdf({
+      shopData,
+      purchase,
+      voucherCode: reservation.voucherCode,
+      issuedAt: new Date(reservation.createdAt),
+    });
     await uploadVoucherPdf(pdf, reservation.voucherCode, {
       objectPath: reservation.storageObjectPath,
       downloadToken: reservation.downloadToken,

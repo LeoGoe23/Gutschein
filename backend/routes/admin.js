@@ -243,7 +243,7 @@ router.post('/shops', requireAdmin, async (req, res) => {
     uploadedImageFile = uploadedImage.file;
     imageURL = uploadedImage.imageURL;
 
-    const currentMonth = new Date().toLocaleDateString('de-DE', { year: 'numeric', month: '2-digit' });
+    const currentMonth = new Date().toISOString().slice(0, 7);
     const voucherTypes = {
       frei_wert: {
       typ: 'frei',

@@ -1,0 +1,12 @@
+{
+  "name": "gutschein",
+  "private": true,
+  "scripts": {
+    "dev": "concurrently --kill-others --names frontend,backend \"npm run dev:frontend\" \"npm run dev:backend\"",
+    "dev:frontend": "NEXT_PUBLIC_API_BASE_URL=http://localhost:8080 npm --prefix marketing run dev -- --port 3000",
+    "dev:backend": "PORT=8080 npm --prefix backend run dev"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  }
+}
