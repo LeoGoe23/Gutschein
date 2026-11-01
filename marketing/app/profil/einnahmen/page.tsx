@@ -352,7 +352,7 @@ export default function EinnahmenPage() {
       )}
       {redemptionActionError && (
         <Alert severity="error" onClose={() => setRedemptionActionError(null)} sx={{ mb: 2 }}>
-          {redemptionActionError}
+          Einlösen fehlgeschlagen: {redemptionActionError}
         </Alert>
       )}
       <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: { xs: 1.5, md: 2.5 }, mt: 1 }}>
