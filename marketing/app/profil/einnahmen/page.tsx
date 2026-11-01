@@ -73,6 +73,7 @@ export default function EinnahmenPage() {
   const [downloadingMonth, setDownloadingMonth] = useState<string | null>(null);
   const [settlementError, setSettlementError] = useState<string | null>(null);
   const [redemptionGutschein, setRedemptionGutschein] = useState<SoldVoucher | null>(null);
+  const [redemptionActionError, setRedemptionActionError] = useState<string | null>(null);
   const [redemptionAmount, setRedemptionAmount] = useState('');
   const [redemptionError, setRedemptionError] = useState<string | null>(null);
   const [savingRedemption, setSavingRedemption] = useState(false);
@@ -160,6 +161,7 @@ export default function EinnahmenPage() {
     const current = allGutscheine.find(gutschein => gutschein.id === gutscheinId);
     if (!current) return;
 
+    setRedemptionActionError(null);
     try {
       const updatedGutschein = await sendRedemption(gutscheinId, current.eingeloest ? 'undo' : 'full');
       setAllGutscheine(prev => prev.map(g =>
@@ -169,6 +171,7 @@ export default function EinnahmenPage() {
       ));
     } catch (error) {
       console.error('Fehler beim Aktualisieren des Einlösestatus:', error);
+      setRedemptionActionError(error instanceof Error ? error.message : 'Einlösung konnte nicht gespeichert werden.');
     }
   };
 
@@ -345,6 +348,11 @@ export default function EinnahmenPage() {
       {isReadonlyView && (
         <Alert severity="info" sx={{ mb: 2 }}>
           Dev-Preview: Änderungen sind deaktiviert.
+        </Alert>
+      )}
+      {redemptionActionError && (
+        <Alert severity="error" onClose={() => setRedemptionActionError(null)} sx={{ mb: 2 }}>
+          {redemptionActionError}
         </Alert>
       )}
       <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: { xs: 1.5, md: 2.5 }, mt: 1 }}>

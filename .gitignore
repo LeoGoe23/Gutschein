@@ -3,3 +3,4 @@ gutschein-backend/
 .env
 .vercel
 .env*.local
+/marketing/app/Starttest/
