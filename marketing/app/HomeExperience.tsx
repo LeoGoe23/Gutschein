@@ -17,6 +17,7 @@ import useAuth from './profil/_lib/useAuth';
 import { auth } from './firebaseAuth';
 import { useContactRequest } from './components/ContactRequestProvider';
 import DemoShopGenerator from './components/DemoShopGenerator';
+import PurchaseDemoSection from './components/PurchaseDemoSection';
 
 const LoginModal = dynamic(() => import('./profil/_components/LoginModal'), { ssr: false });
 
@@ -202,6 +203,8 @@ export default function HomeExperience({ heroCopy, generatorCopy, benefits, appS
             </Box>
           </Box>
         </Box>
+
+        <PurchaseDemoSection />
 
         {benefits}
         {appSection}

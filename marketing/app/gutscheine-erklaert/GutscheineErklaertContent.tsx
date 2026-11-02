@@ -9,6 +9,7 @@ import WhatsAppIcon from '@mui/icons-material/WhatsApp';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import DemoShopGenerator from '../components/DemoShopGenerator';
+import PurchaseDemoSection from '../components/PurchaseDemoSection';
 
 const WHATSAPP_URL = 'https://wa.me/4915776394652';
 const WHATSAPP_DISPLAY = '+49 1577 6394652';
@@ -242,6 +243,8 @@ export default function GutscheineErklaert() {
           </Box>
         </Box>
       </Box>
+
+      <PurchaseDemoSection centered />
 
       {/* 2. So funktioniert's */}
       <Section

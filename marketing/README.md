@@ -19,6 +19,16 @@ Open [http://localhost:3000](http://localhost:3000) with your browser to see the
 The existing homepage remains at `/`. The separate redesign preview is available
 at [`/Starttest`](http://localhost:3000/Starttest); its page, styles and animation
 components live in `app/Starttest/`. The preview is marked `noindex, nofollow`.
+The homepage also reuses its animated purchase demo in a separate section directly
+below the first green demo-generator section, headed “So verkaufen Sie mit uns 24/7 Gutscheine:”,
+in phone-only mode without floating cards, dashboard or payout.
+The enlarged phone sits on the right with the section heading, synchronized four-step progress and explanatory
+copy on the left; on mobile these are stacked. Steps can also be selected manually.
+The final purchase step shows a simulated incoming email notification with a PDF
+attachment; it does not send an actual email.
+`/gutscheine-erklaert` uses the identical shared `PurchaseDemoSection` after its
+first demo generator, keeping layout, animation and timing in sync with `/`.
+Its content is centered at the surrounding sections' 1120px width, with left-aligned copy.
 
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 
