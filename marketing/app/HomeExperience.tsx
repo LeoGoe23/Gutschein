@@ -20,7 +20,7 @@ import DemoShopGenerator from './components/DemoShopGenerator';
 import HeroFlow from './Starttest/components/home/HeroFlow';
 import { CheckoutLaptop, PurchaseFlow, RecoverClubShowcase, StepExplorer } from './gutscheine-erklaert/GutscheineErklaertContent';
 import WhyUs from './gutscheine-erklaert/WhyUs';
-import heroStyles from './gutscheine-erklaert/hero.module.css';
+import styles from './home.module.css';
 import IndustryNavigation from './components/IndustryNavigation';
 
 const LoginModal = dynamic(() => import('./profil/_components/LoginModal'), { ssr: false });
@@ -152,7 +152,7 @@ export default function HomeExperience({ heroCopy, generatorCopy, appSection, fa
             </List>
           </Drawer>
 
-          <Box sx={{ maxWidth: 1600, mx: 'auto', minHeight: { xs: 'auto', md: 'calc(100svh - 88px)' }, px: { xs: 2.5, md: '7%' }, pt: { xs: 3, md: 0 }, pb: { xs: 2, md: 0 }, display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' }, alignItems: 'center', gap: { xs: 4, md: 6 } }}>
+          <Box className={styles.heroGrid}>
             <Box sx={{ position: 'relative', zIndex: 3, minWidth: 0, maxWidth: { xs: 'none', md: 620 }, gridColumn: { xs: 1, md: 1 }, gridRow: { xs: 1, md: 1 }, textAlign: 'left', py: { xs: 1, md: 8 } }}>
               <Stack spacing={{ xs: 2.5, md: 3.5 }}>
                 <Typography sx={{ color: 'var(--marketing-accent)', fontSize: '.8rem', fontWeight: 600, letterSpacing: '.08em', textTransform: 'uppercase' }}>Ihr Geschäft. Ihr GutscheinLink.</Typography>
@@ -164,21 +164,11 @@ export default function HomeExperience({ heroCopy, generatorCopy, appSection, fa
                 <Typography sx={{ color: '#666', fontSize: '.85rem', lineHeight: 1.6 }}>Keine Fixkosten. Kein Abo. Provision nur bei Verkauf.</Typography>
               </Stack>
             </Box>
-            <Box sx={{ position: 'relative', zIndex: 2, minWidth: 0, py: 3, gridColumn: { xs: 1, md: 2 }, gridRow: { xs: 2, md: 1 }, '&::before': { content: '""', position: 'absolute', inset: '-16px -8%', background: 'radial-gradient(ellipse at center, var(--marketing-warm) 0%, var(--marketing-warm) 35%, rgba(255,255,255,0) 70%)', zIndex: -1 } }}>
-              <HeroFlow phoneOnly compact showcase />
-              <Typography sx={{ mt: 1, textAlign: 'center', color: '#6b625a', fontSize: '.8rem', lineHeight: 1.6 }}>So kaufen Ihre Kunden · Automatische Demo</Typography>
-            </Box>
+            <section id="widget-demo" className={styles.demoShowcase} aria-label="Gutschein-Kauf unverbindlich ausprobieren">
+              <CheckoutLaptop />
+            </section>
           </Box>
         </Box>
-
-        <section id="widget-demo" className={heroStyles.hero} aria-labelledby="home-checkout-heading">
-          <div className={heroStyles.copy}>
-            <h2 id="home-checkout-heading" className={heroStyles.title}>So kaufen Ihre Kunden.</h2>
-            <p className={heroStyles.description}>Betrag oder Dienstleistung wählen, online bezahlen und den Gutschein erhalten. Probieren Sie den ganzen Ablauf direkt aus – ohne echte Zahlung.</p>
-            <p className={heroStyles.note}>Ihre eigene Kaufseite. Automatische Zahlung und Gutscheinzustellung.</p>
-          </div>
-          <CheckoutLaptop />
-        </section>
 
         <Box id="gutschein-generator" component="section" sx={{ bgcolor: 'var(--marketing-soft)', py: { xs: 7, md: 10 }, px: { xs: 2.5, md: 6 }, scrollMarginTop: 24 }}>
           <Box sx={{ maxWidth: 1300, mx: 'auto', display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, alignItems: 'center', gap: { xs: 4, md: 8 } }}>
@@ -188,6 +178,12 @@ export default function HomeExperience({ heroCopy, generatorCopy, appSection, fa
             </Box>
           </Box>
         </Box>
+
+        <section className={styles.mobileDemo} aria-labelledby="purchase-demo-heading">
+          <div className={styles.mobileDemoInner}>
+            <HeroFlow phoneOnly compact />
+          </div>
+        </section>
 
         <div id="vorteile">
           <WhyUs checkoutDemo={(onClose, returnLabel) => <CheckoutLaptop embedded onClose={onClose} returnLabel={returnLabel} />} />
