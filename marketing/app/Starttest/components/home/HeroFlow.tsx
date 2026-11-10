@@ -22,10 +22,10 @@ const STEPS = [
 ] as const;
 
 const PURCHASE_STEPS = [
-  { title: 'Ihre Website', description: 'Der Kauf beginnt auf Ihrer eigenen Website. Über den Gutschein-Button gelangt Ihr Kunde direkt zu Ihrem persönlichen Gutscheinshop.' },
-  { title: 'Der Kunde wählt einen Gutschein aus', description: 'Ein Wunschbetrag oder eine Ihrer Dienstleistungen: Ihr Kunde entscheidet, was er verschenken möchte. Hier wählt er eine Massage mit 60 Minuten.' },
-  { title: 'Einfach und sicher bezahlen', description: 'Ihr Kunde gibt seine E-Mail-Adresse ein und bezahlt online. In dieser Demo sehen Sie die Zahlung mit einer zensierten Testkarte.' },
-  { title: 'Der Gutschein ist sofort da', description: 'Nach dem Kauf wird der Gutschein automatisch per E-Mail verschickt. Ihr Kunde kann ihn auch direkt herunterladen – bereit zum Verschenken.' },
+  { title: 'Ihre Website', description: 'Der Kauf beginnt auf Ihrer eigenen Website. Über den Gutschein-Button gelangt Ihr Kunde direkt zu Ihrem persönlichen Gutscheinshop.', summary: 'Ein Klick auf Ihrer Website öffnet Ihren Gutscheinshop.' },
+  { title: 'Der Kunde wählt einen Gutschein aus', description: 'Ein Wunschbetrag oder eine Ihrer Dienstleistungen: Ihr Kunde entscheidet, was er verschenken möchte. Hier wählt er eine Massage mit 60 Minuten.', summary: 'Wunschbetrag oder Dienstleistung auswählen.' },
+  { title: 'Einfach und sicher bezahlen', description: 'Ihr Kunde gibt seine E-Mail-Adresse ein und bezahlt online. In dieser Demo sehen Sie die Zahlung mit einer zensierten Testkarte.', summary: 'Online bezahlen – sicher über Stripe.' },
+  { title: 'Der Gutschein ist sofort da', description: 'Nach dem Kauf wird der Gutschein automatisch per E-Mail verschickt. Ihr Kunde kann ihn auch direkt herunterladen – bereit zum Verschenken.', summary: 'Der Gutschein kommt automatisch per E-Mail.' },
 ] as const;
 
 const MASSAGE = { title: 'Massage 60 Minuten', price: '75,00 €' };
@@ -57,7 +57,7 @@ function subscribeReducedMotion(onChange: () => void) {
 const getReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const getServerReducedMotion = () => false;
 
-export default function HeroFlow({ phoneOnly = false }: { phoneOnly?: boolean }) {
+export default function HeroFlow({ phoneOnly = false, compact = false, integrated = false, hideHeading = false, aligned = false, showcase = false }: { phoneOnly?: boolean; compact?: boolean; integrated?: boolean; hideHeading?: boolean; aligned?: boolean; showcase?: boolean }) {
   const [step, setStep] = useState(0);
   const [run, setRun] = useState(0);
   const [selection, setSelection] = useState<'value' | 'services' | 'massage'>('value');
@@ -123,7 +123,7 @@ export default function HeroFlow({ phoneOnly = false }: { phoneOnly?: boolean })
   const viewState = (index: number) => (index === view ? 'active' : index < view ? 'past' : 'future');
 
   return (
-    <div ref={rootRef} className={`${styles.root} ${phoneOnly ? `${styles.phoneOnly} ${styles.guided}` : ''}`} data-step={step} data-animating={inView ? 'true' : 'false'} data-autoplay={autoplay ? 'true' : 'false'}>
+    <div ref={rootRef} className={`${styles.root} ${phoneOnly ? `${styles.phoneOnly} ${styles.guided}` : ''} ${phoneOnly && compact ? styles.compact : ''} ${phoneOnly && integrated ? styles.integrated : ''} ${aligned ? styles.aligned : ''} ${showcase ? styles.showcase : ''}`} data-step={step} data-animating={inView ? 'true' : 'false'} data-autoplay={autoplay ? 'true' : 'false'}>
       <div className={styles.stageWrap}>
         <div className={styles.stage}>
           {!phoneOnly && <>
@@ -328,8 +328,8 @@ export default function HeroFlow({ phoneOnly = false }: { phoneOnly?: boolean })
         </div>
       </div>
 
-      {phoneOnly && <div className={styles.guide}>
-        <h2 id="purchase-demo-heading" className={styles.guideTitle}>So verkaufen Sie mit uns<br /><span>24/7 Gutscheine:</span></h2>
+      {phoneOnly && !showcase && <div className={styles.guide}>
+        {!hideHeading && <h2 id="purchase-demo-heading" className={styles.guideTitle}>{integrated ? 'So kaufen Ihre Kunden.' : <>So verkaufen Sie mit uns<br /><span>24/7 Gutscheine:</span></>}</h2>}
         <div className={styles.guideSteps} role="group" aria-label="Schritte des Gutscheinkaufs">
           {PURCHASE_STEPS.map((item, index) => (
             <button key={item.title} type="button" className={styles.guideStep} aria-label={`${index + 1} ${STEPS[index].label}`} aria-pressed={index === step} data-complete={index < step} onClick={() => selectStep(index)}>
@@ -344,7 +344,7 @@ export default function HeroFlow({ phoneOnly = false }: { phoneOnly?: boolean })
         <div className={styles.guideCopy}>
           <p className={styles.guideEyebrow}>Schritt {step + 1} von {PURCHASE_STEPS.length}</p>
           <h3>{PURCHASE_STEPS[step].title}</h3>
-          <p>{PURCHASE_STEPS[step].description}</p>
+          <p>{integrated ? PURCHASE_STEPS[step].summary : PURCHASE_STEPS[step].description}</p>
         </div>
       </div>}
 

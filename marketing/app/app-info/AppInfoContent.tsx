@@ -133,6 +133,11 @@ export default function AppInfoContent() {
             Mit der Gutscheinery App haben Sie alle Ihre Gutscheine immer im Griff –
             unterwegs, in Echtzeit, von überall.
           </Typography>
+          <Typography component="p" sx={{ mt: 3, maxWidth: 900, mx: 'auto', color: '#4a5568', lineHeight: 1.7, '& a': { color: 'var(--marketing-primary)', textDecoration: 'underline', textUnderlineOffset: '3px' }, '& a:focus-visible': { outline: '2px solid var(--marketing-primary)', outlineOffset: 3 } }}>
+            Sie möchten Gutscheine nicht nur verwalten, sondern auch über Ihre Website verkaufen?
+            Erfahren Sie, <Link href="/gutscheine-erklaert">wie unser Online-Gutscheinsystem funktioniert</Link>,
+            oder entdecken Sie <Link href="/branchen">passende Einsatzmöglichkeiten für Ihre Branche</Link>.
+          </Typography>
         </Box>
 
         {/* Schritt-für-Schritt Anleitung */}

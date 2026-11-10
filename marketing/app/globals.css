@@ -17,6 +17,19 @@
 }
 
 :root {
+  --marketing-primary: #1967b3;
+  --marketing-primary-hover: #12518e;
+  --marketing-on-dark: #9dc9f3;
+  --marketing-accent: #222222;
+  --marketing-soft: #edf4fb;
+  --marketing-canvas: #ffffff;
+  --marketing-layer: #f2f6fa;
+  --marketing-border: #dce3eb;
+  --marketing-text: #222222;
+  --marketing-muted: #525b66;
+  --marketing-card-radius: 20px;
+  --marketing-inner-radius: 12px;
+  --marketing-warm: #faf3ec;
   --background: #ffffff;
   --foreground: #171717;
 }

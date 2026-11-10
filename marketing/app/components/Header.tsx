@@ -6,21 +6,21 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname } from 'next/navigation';
 import { useState } from 'react';
-import { useContactRequest } from './ContactRequestProvider';
+import IndustryNavigation from './IndustryNavigation';
 
-const MARKETING_ROUTES = new Set(['/agb', '/app-info', '/blog', '/datenschutz', '/gutscheine-erklaert', '/impressum', '/kontakt', '/']);
+const MARKETING_ROUTES = new Set(['/agb', '/app-info', '/blog', '/branchen', '/datenschutz', '/gutscheine-erklaert', '/impressum', '/kontakt', '/']);
 
 export default function Header() {
   const pathname = usePathname();
-  const { openContactRequest } = useContactRequest();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const segments = pathname?.split('/').filter(Boolean) || [];
   const isRootExtraRoute = segments.length === 1 && !MARKETING_ROUTES.has(pathname || '');
+  const isVoucherExplanation = pathname === '/gutscheine-erklaert';
   if (pathname?.startsWith('/profil') || pathname?.startsWith('/admin') || pathname?.startsWith('/checkout/') || pathname?.startsWith('/extra/') || pathname?.startsWith('/embed/') || isRootExtraRoute || pathname === '/') return null;
 
   return (
     <>
-      <Box component="header" sx={{ position: 'relative', zIndex: 3, display: 'flex', alignItems: 'center', justifyContent: 'space-between', bgcolor: '#f4f4f4', px: { xs: 2, md: '3%' }, py: { xs: 1.5, md: 2 }, minHeight: { xs: 76, md: 88 }, borderBottom: '1px solid #d9dee8', boxSizing: 'border-box' }}>
+      <Box component="header" sx={{ position: 'relative', zIndex: 3, display: 'flex', alignItems: 'center', justifyContent: 'space-between', bgcolor: '#fff', px: { xs: 2, md: '3%' }, py: { xs: 1.5, md: 2 }, minHeight: { xs: 76, md: 88 }, borderBottom: isVoucherExplanation ? 'none' : '1px solid #d9dee8', boxSizing: 'border-box' }}>
         <Box component={Link} href="/" sx={{ display: 'flex', alignItems: 'center', textDecoration: 'none', color: 'inherit' }}>
           <Image src="/logo.png" alt="" width={60} height={60} />
           <Typography sx={{ ml: 1.5, fontSize: '1.22rem', fontWeight: 800 }}>
@@ -28,10 +28,9 @@ export default function Header() {
           </Typography>
         </Box>
         <Box sx={{ display: { xs: 'none', md: 'flex' }, alignItems: 'center', gap: 3 }}>
-          <Button href="/#vorteile" color="inherit">Vorteile</Button>
+          <IndustryNavigation />
           <Button href="/blog" color="inherit">Blog</Button>
-          <Button onClick={() => openContactRequest('Hauptnavigation')} color="inherit">Kontakt</Button>
-          <Button variant="outlined" href="/?login=true" sx={{ borderRadius: 20, px: 2.5, fontWeight: 750, color: '#4f46e5', borderColor: '#4f46e5' }}>
+          <Button variant="outlined" href="/?login=true" sx={{ borderRadius: 20, px: 2.5, fontWeight: 750, color: 'var(--marketing-primary)', borderColor: 'var(--marketing-primary)' }}>
             Einloggen
           </Button>
         </Box>
@@ -40,11 +39,10 @@ export default function Header() {
         </IconButton>
       </Box>
 
-      <Drawer anchor="left" open={drawerOpen} onClose={() => setDrawerOpen(false)}>
+      <Drawer anchor="right" open={drawerOpen} onClose={() => setDrawerOpen(false)}>
         <List sx={{ width: 280, pt: 2 }}>
-          <ListItemButton component={Link} href="/#vorteile" onClick={() => setDrawerOpen(false)}><ListItemText primary="Vorteile" /></ListItemButton>
+          <IndustryNavigation mobile onNavigate={() => setDrawerOpen(false)} />
           <ListItemButton component={Link} href="/blog" onClick={() => setDrawerOpen(false)}><ListItemText primary="Blog" /></ListItemButton>
-          <ListItemButton onClick={() => { setDrawerOpen(false); openContactRequest('Mobile Navigation'); }}><ListItemText primary="Kontakt" /></ListItemButton>
           <ListItemButton component={Link} href="/?login=true" onClick={() => setDrawerOpen(false)}><ListItemText primary="Einloggen" /></ListItemButton>
         </List>
       </Drawer>

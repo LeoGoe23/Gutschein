@@ -9,20 +9,25 @@
 
 .heroDescription {
   max-width: 600px;
-  margin: 0 auto;
+  margin: 0;
   font-family: Roboto, Helvetica, Arial, sans-serif;
   font-size: 1.05rem;
   line-height: 1.6;
   color: #555;
 }
-.heroBenefits { width: fit-content; max-width: 100%; margin: 0 auto; padding: 0; display: grid; gap: 12px; list-style: none; text-align: left; }
-.heroBenefits li { display: flex; align-items: center; gap: 11px; color: #384152; font-size: .98rem; line-height: 1.45; }
-.heroBenefits svg { flex: 0 0 auto; color: #16866a; font-size: 21px; }
+.heroTitle.homeHeadline { font-size: clamp(38px, 4.4vw, 64px); line-height: 1.08; font-weight: 600; letter-spacing: -.045em; }
+.homeHeadline span { color: var(--marketing-primary); }
+.contextLinks { margin: 0; color: var(--marketing-muted); font-size: 1rem; line-height: 1.65; }
+.contextLinks a { color: var(--marketing-primary); text-decoration: underline; text-underline-offset: 3px; }
+.contextLinks a:focus-visible { outline: 2px solid var(--marketing-primary); outline-offset: 3px; }
+.heroBenefits { width: 100%; max-width: 100%; margin: 0; padding: 0; display: grid; gap: 12px; list-style: none; text-align: left; }
+.heroBenefits li { display: flex; align-items: flex-start; gap: 11px; color: #384152; font-size: .98rem; line-height: 1.45; }
+.heroBenefits svg { flex: 0 0 auto; color: var(--marketing-primary); font-size: 21px; }
 .generatorCopy { display: flex; flex-direction: column; align-items: flex-start; gap: 18px; }
 .generatorTitle { margin: 0; color: #1a202c; font-size: 2.25rem; font-weight: 750; line-height: 1.12; }
 
 .section, .footer, .widgetHeading { font-family: Roboto, Helvetica, Arial, sans-serif; }
-.section { background: #f4f4f4; }
+.section { background: var(--marketing-canvas); }
 .section h2, .section h3, .section p, .footer h2, .footer h3, .footer p, .widgetHeading h2, .widgetHeading p { margin: 0; }
 .benefits { padding: 56px 20px; scroll-margin-top: 24px; }
 .benefitsInner { max-width: 1200px; margin: auto; display: flex; flex-direction: column; align-items: center; gap: 24px; text-align: center; }
@@ -30,37 +35,41 @@
 .benefitsIntro { max-width: 1050px; color: #555; font-size: 1.15rem; line-height: 1.65; }
 .benefitGrid { width: 100%; display: grid; gap: 32px; padding-top: 16px; }
 .benefitItem { max-width: 360px; margin: auto; display: flex; flex-direction: column; align-items: center; gap: 12px; }
-.benefitIcon { font-size: 48px !important; color: #4f46e5; }
+.benefitIcon { font-size: 48px !important; color: var(--marketing-primary); }
 .benefitItem h3 { font-size: 1.08rem; font-weight: 650; }
 .benefitItem p { color: #666; font-size: .96rem; line-height: 1.6; }
-.primaryAction { margin-top: 8px; padding: 10px 24px; border: 0; border-radius: 4px; background: #4f46e5; color: #fff; font: inherit; font-size: .875rem; font-weight: 500; line-height: 1.75; cursor: pointer; }
-.primaryAction:hover { background: #4338ca; }
-.appSection { padding: 64px 20px; }
+.primaryAction { margin-top: 8px; padding: 10px 24px; border: 0; border-radius: 4px; background: var(--marketing-primary); color: #fff; font: inherit; font-size: .875rem; font-weight: 500; line-height: 1.75; cursor: pointer; }
+.primaryAction:hover { background: var(--marketing-primary-hover); }
+.appSection { padding: 64px 20px; background: #fff; }
 .appInner { max-width: 1200px; margin: auto; display: grid; gap: 48px; align-items: center; }
-.appCopy { text-align: center; }
-.eyebrow { color: #667eea; font-weight: 700; letter-spacing: 2px; }
+.appCopy { text-align: left; }
+.eyebrow { color: var(--marketing-accent); font-weight: 700; letter-spacing: 2px; }
 .appCopy .eyebrow { margin-bottom: 12px; }
 .appCopy h2 { color: #1a202c; font-size: 2.35rem; font-weight: 700; line-height: 1.15; margin-bottom: 16px; }
 .appIntro { color: #4a5568; line-height: 1.7; font-size: 1.1rem; margin-bottom: 24px !important; }
-.appFeatures { padding: 0; margin: 0 auto 24px; list-style: none; width: fit-content; display: flex; flex-direction: column; gap: 12px; text-align: left; }
-.appFeatures li { display: flex; gap: 12px; align-items: center; color: #2d3748; font-weight: 500; }
-.appFeatures svg { color: #667eea; flex-shrink: 0; }
-.appActions { display: flex; flex-direction: column; justify-content: center; gap: 12px; }
-.appDownload, .appInfo { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 11px 24px; border-radius: 4px; font-size: .875rem; font-weight: 500; line-height: 1.75; text-decoration: none; }
-.appDownload { background: #667eea; color: #fff; }
-.appInfo { color: #667eea; border: 2px solid #667eea; }
+.appFeatures { padding: 0; margin: 0 0 24px; list-style: none; width: fit-content; display: flex; flex-direction: column; gap: 12px; text-align: left; }
+.appFeatures li { display: flex; gap: 12px; align-items: flex-start; color: #2d3748; font-weight: 500; }
+.appFeatures svg { color: var(--marketing-primary); flex-shrink: 0; }
+.appActions { display: flex; flex-direction: column; justify-content: flex-start; gap: 12px; }
+.appDownload, .appInfo { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 11px 24px; border-radius: 999px; font-size: .875rem; font-weight: 500; line-height: 1.75; text-decoration: none; }
+.appDownload { background: var(--marketing-primary); color: #fff; }
+.appInfo { color: var(--marketing-primary); border: 2px solid var(--marketing-primary); }
+.appDownload:hover { background: var(--marketing-primary-hover); }
+.appInfo:hover { background: var(--marketing-soft); }
+.appDownload:focus-visible, .appInfo:focus-visible { outline: 2px solid var(--marketing-primary); outline-offset: 4px; }
 .phoneContainer { display: flex; justify-content: center; }
 .phone { position: relative; width: 260px; height: 520px; padding: 14px; border-radius: 44px; background: #1a1a1a; box-shadow: 0 20px 60px rgba(0,0,0,.25); }
 .phoneNotch { position: absolute; z-index: 1; top: 14px; left: 50%; transform: translateX(-50%); width: 112px; height: 26px; background: #1a1a1a; border-radius: 0 0 18px 18px; }
 .widgetHeading { max-width: 1400px; margin: 0 auto 40px; text-align: center; display: flex; flex-direction: column; gap: 20px; }
 .widgetHeading h2 { font-size: 2rem; font-weight: 700; line-height: 1.2; color: #1a202c; }
 .widgetIntro { max-width: 700px; margin: auto !important; color: #4a5568; line-height: 1.7; font-size: 1.1rem; }
-.faqSection { padding: 56px 16px; }
+.faqSection { padding: 56px 20px; background: var(--marketing-layer); }
 .faqInner { max-width: 1200px; margin: auto; }
-.faqSection h2 { text-align: center; margin-bottom: 40px; }
+.faqSection h2 { text-align: left; margin-bottom: 40px; }
 .faqList { max-width: 1000px; margin: auto; }
-.faqItem { margin-bottom: 12px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,.1); overflow: hidden; }
-.faqItem summary { min-height: 64px; padding: 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; list-style: none; cursor: pointer; background: #f8f9fa; }
+.faqItem { margin-bottom: 12px; border: 1px solid var(--marketing-border); border-radius: var(--marketing-inner-radius); overflow: hidden; }
+.faqItem summary { min-height: 64px; padding: 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; list-style: none; cursor: pointer; background: #fff; }
+.faqItem summary:focus-visible { outline: 2px solid var(--marketing-primary); outline-offset: -3px; }
 .faqItem summary::-webkit-details-marker { display: none; }
 .faqItem h3 { font-size: 1rem; font-weight: 650; }
 .faqItem summary svg { flex-shrink: 0; transition: transform .2s; }
@@ -69,18 +78,19 @@
 .footer { padding: 48px 20px; color: #fff; background: #222; }
 .footerGrid { max-width: 1400px; margin: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
 .footerBrand, .footerContact { grid-column: 1 / -1; }
-.footerBrand h2 { font-size: 1.65rem; font-weight: 800; color: #7167e8; margin-bottom: 8px; }
+.footerBrand h2 { font-size: 1.65rem; font-weight: 800; color: var(--marketing-on-dark); margin-bottom: 8px; }
 .footer p { color: #bbb; line-height: 1.7; }
 .footerBrand p { max-width: 310px; }
-.footer h3 { font-size: 1rem; color: #7167e8; font-weight: 700; margin-bottom: 10px; }
+.footer h3 { font-size: 1rem; color: var(--marketing-on-dark); font-weight: 700; margin-bottom: 10px; }
 .footer nav { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; font-size: .875rem; font-weight: 500; line-height: 1.75; text-transform: uppercase; }
 .footer a, .footerLink { padding: 0; background: transparent; border: 0; color: #bbb; font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
 .footer a:hover, .footerLink:hover { text-decoration: underline; }
-.footer .copyright { max-width: 1400px; margin: 40px auto 0; padding-top: 16px; border-top: 1px solid #444; color: #888; font-size: .9rem; text-align: center; }
+.footer a:focus-visible, .footerLink:focus-visible { outline: 2px solid var(--marketing-on-dark); outline-offset: 4px; }
+.footer .copyright { max-width: 1400px; margin: 40px auto 0; padding-top: 16px; border-top: 1px solid #444; color: #aaa; font-size: .9rem; text-align: center; }
 
 @media (min-width: 600px) {
   .phone { width: 300px; height: 600px; }
-  .appActions { flex-direction: row; }
+  .appActions { flex-direction: row; flex-wrap: wrap; }
 }
 
 @media (min-width: 900px) {
@@ -99,7 +109,7 @@
   .appActions { justify-content: flex-start; }
   .phone { transform: perspective(1000px) rotateY(-5deg); }
   .widgetHeading h2 { font-size: 3rem; }
-  .faqSection { padding: 80px 32px; }
+  .faqSection { padding: 80px 48px; }
   .footer { padding: 64px 4%; }
   .footerGrid { grid-template-columns: 1.4fr 1fr 1fr 1fr 1.2fr; gap: 40px; }
   .footerBrand, .footerContact { grid-column: auto; }

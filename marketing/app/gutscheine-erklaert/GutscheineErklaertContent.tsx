@@ -1,154 +1,724 @@
 'use client';
 
-import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import Image from 'next/image';
+import Link from 'next/link';
 import {
-  Accordion, AccordionDetails, AccordionSummary, Box, Button, Typography, Stack,
+  Box, Button, Typography,
   Dialog, DialogActions, DialogContent, DialogTitle,
 } from '@mui/material';
+import { keyframes } from '@mui/material/styles';
 import WhatsAppIcon from '@mui/icons-material/WhatsApp';
+import MailOutlinedIcon from '@mui/icons-material/MailOutlined';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
-import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
+import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined';
+import LanguageOutlinedIcon from '@mui/icons-material/LanguageOutlined';
+import CardGiftcardOutlinedIcon from '@mui/icons-material/CardGiftcardOutlined';
+import AccountBalanceOutlinedIcon from '@mui/icons-material/AccountBalanceOutlined';
 import DemoShopGenerator from '../components/DemoShopGenerator';
 import PurchaseDemoSection from '../components/PurchaseDemoSection';
+import heroStyles from './hero.module.css';
+import WhyUs from './WhyUs';
 
 const WHATSAPP_URL = 'https://wa.me/4915776394652';
-const WHATSAPP_DISPLAY = '+49 1577 6394652';
 const AUTO_POPUP_DELAY_MS = 25000;
 const AUTO_POPUP_SESSION_KEY = 'analyseModalShown';
 
-const PRIMARY = '#4F46E5';
-const PRIMARY_DARK = '#4338CA';
-const TEXT = '#111827';
-const TEXT_MUTED = '#4b5563';
-const BORDER = '#e5e7eb';
-const SURFACE = '#f8fafc';
+const PRIMARY = 'var(--marketing-primary)';
+const TEXT = 'var(--marketing-text)';
+const TEXT_MUTED = 'var(--marketing-muted)';
+const BORDER = 'var(--marketing-border)';
+const PAGE_BG = 'var(--marketing-soft)';
+const SECTION_HEADING_SX = {
+  color: TEXT,
+  fontWeight: 700,
+  fontSize: { xs: '2rem', sm: '2.25rem', md: '2.5rem' },
+  letterSpacing: '-.04em',
+  lineHeight: 1.12,
+  textAlign: 'left',
+};
+const SPLIT_SECTION_SX = {
+  width: '100%',
+  display: 'grid',
+  gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' },
+  bgcolor: '#fff',
+};
+const SPLIT_LEFT_SX = {
+  minWidth: 0,
+  py: { xs: 6, md: 7 },
+  px: { xs: 2.5, md: 6 },
+  display: 'flex',
+  flexDirection: 'column',
+  alignItems: 'center',
+  justifyContent: 'center',
+  '& > *': { width: '100%', maxWidth: { xs: 'none', md: 480 } },
+};
+const SPLIT_RIGHT_SX = {
+  minWidth: 0,
+  py: { xs: 6, md: 7 },
+  px: { xs: 2.5, md: 6 },
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+};
 
 const STEPS = [
   {
-    title: 'Demo erstellen',
-    text: 'Sie geben Ihre Website ein. Wir übernehmen Angebote und Preise und erstellen in Sekunden eine persönliche Vorschau Ihres GutscheinLinks.',
+    title: 'Einrichtung',
+    text: 'Sie verbinden Ihr Stripe-Konto und bauen den GutscheinLink auf Ihrer Website ein. Wir erstellen Ihren GutscheinLink, bauen Ihre Gutscheine ein und wickeln den Gutscheinkauf vollautomatisch ab.',
   },
   {
-    title: 'Einmalig bei Stripe registrieren',
-    text: 'Das ist Ihr einziger Aufwand. Danach läuft die Zahlungsabwicklung automatisch – ganz ohne Fixkosten.',
+    title: 'Individuelles Gutscheindesign',
+    text: 'Starten Sie mit einer unserer Vorlagen und gestalten Sie Ihren Gutschein ganz nach Ihren Vorstellungen. Das Design haben Sie komplett selbst in der Hand.',
   },
   {
-    title: 'Gutscheine verkaufen',
-    text: 'Kunden kaufen rund um die Uhr. Sie erhalten jeden Verkauf per E-Mail und sehen alles im Dashboard. Stripe überweist alle zwei Wochen.',
+    title: 'Individuelles Dashboard',
+    text: 'Verfolgen Sie Ihre Gutscheinverkäufe in Ihrem eigenen Dashboard. Monatsübersichten für Ihre Steuerunterlagen laden Sie direkt herunter.',
+  },
+  {
+    title: 'Persönlicher Support',
+    text: 'Bei mir haben Sie immer einen direkten Ansprechpartner. Ich antworte schnell und helfe Ihnen persönlich weiter – ohne Umwege.',
   },
 ];
 
-const CHANNELS = [
-  {
-    label: 'Vorteil 1',
-    title: 'Mehr Verkäufe über Ihre Website',
-    fee: 'ca. 4 % bei Käufen über Ihre Website',
-    color: PRIMARY,
-    points: [
-      'Eigener Gutscheinlink für Ihre Website',
-      'Ihr bestehender Traffic wird zu Gutscheinverkäufen',
-      'Ideal zum Versenden per E-Mail oder WhatsApp an Kunden, die nicht vor Ort sein können',
-      'Automatischer Verkauf rund um die Uhr',
-    ],
-  },
-  {
-    label: 'Vorteil 2',
-    title: 'Zusätzliche Verkäufe über unsere Website',
-    fee: 'ca. 8 % bei Käufen über unsere Website',
-    color: '#0f9f77',
-    points: [
-      'Wir vermarkten Ihre Gutscheine über unsere Website',
-      'Regionale SEO erreicht Menschen mit konkreter Gutschein-Suche',
-      'Passende Gutscheine Ihres Unternehmens werden sichtbar angeboten',
-      'Zusätzliche Kunden, die Sie bisher nicht erreichen',
-    ],
-  },
-];
+export function CheckoutLaptop({
+  embedded = false,
+  onClose,
+  returnLabel = 'Zurück zur Beispiel-Website',
+  companyName = 'Studio Lindenblüte',
+  valueOnly = false,
+  imageSrc = '/Lindenbluete.png',
+  services = [
+    { title: 'Massage 30 Minuten', amount: 45 },
+    { title: 'Massage 60 Minuten', amount: 75 },
+    { title: 'Massage 90 Minuten', amount: 110 },
+  ],
+}: { embedded?: boolean; onClose?: () => void; returnLabel?: string; companyName?: string; valueOnly?: boolean; imageSrc?: string; services?: readonly [{ title: string; amount: number }, ...{ title: string; amount: number }[]] }) {
+  const amountId = useId();
+  const [step, setStep] = useState<'choose' | 'payment' | 'complete'>('choose');
+  const [voucherType, setVoucherType] = useState<'value' | 'service'>('value');
+  const [amount, setAmount] = useState('75');
+  const [serviceIndex, setServiceIndex] = useState(0);
+  const [paymentMethod, setPaymentMethod] = useState<'card' | 'sepa'>('card');
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState('');
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const previousStep = useRef(step);
+  useEffect(() => {
+    if (!embedded) return;
+    headingRef.current?.focus({ preventScroll: true });
+  }, [embedded]);
+  const selectedService = services[serviceIndex];
+  const price = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(
+    voucherType === 'value' ? Number(amount) : selectedService.amount,
+  );
 
-const FAQS = [
-  {
-    question: 'Womit verdienen wir Geld?',
-    answer: 'Es fallen keinerlei Fixkosten an. Wir erhalten eine Provision je verkauftem Gutschein. Insgesamt fallen für Sie pro verkauftem Gutschein auf Ihrer Website ca. 4 % Kosten und über unsere Website ca. 8 % Kosten an.',
-  },
-  {
-    question: 'Warum ist die Provision bei vermarkteten Gutscheinen höher?',
-    answer: 'Bei Gutscheinen, die wir über unsere Website vermarkten, investieren wir unter Umständen zusätzlich in Sichtbarkeit und haben mehr Aufwand. Deshalb fällt die Provision hier höher aus.',
-  },
-  {
-    question: 'Wo liegen Ihre Risiken?',
-    answer: 'Es entsteht lediglich ein einmaliger Registrierungsaufwand: Sie registrieren sich bei unserem Partner Stripe. Danach läuft die Abwicklung automatisch.',
-  },
-  {
-    question: 'Wie funktioniert das System?',
-    answer: 'Wir wickeln die Zahlung und den Gutscheinversand ab. Der Kunde erhält den Gutschein sofort per E-Mail, und Sie erhalten eine E-Mail mit allen Informationen zum verkauften Gutschein. Die automatische Abwicklung spart Ihnen Arbeit.',
-  },
-  {
-    question: 'Wie läuft die Auszahlung?',
-    answer: 'Das Geld wird Ihnen alle zwei Wochen von Stripe überwiesen.',
-  },
-  {
-    question: 'Gibt es ein Dashboard?',
-    answer: 'Ja. In Ihrem Dashboard können Sie alle verkauften Gutscheine zentral verfolgen und jederzeit die wichtigsten Informationen zu Ihren Verkäufen einsehen.',
-  },
-  {
-    question: 'Was passiert mit meinen persönlichen Gutscheinen?',
-    answer: 'Ihre persönlichen Gutscheine, die Sie direkt in Ihrem Laden verkaufen, bleiben selbstverständlich unverändert bestehen. Unser System ersetzt diesen Verkauf nicht, sondern ergänzt ihn um einen zusätzlichen digitalen Verkaufskanal über Ihre Website. So können Ihre Kunden Gutscheine auch online kaufen, während Sie Ihre bisherigen Verkäufe im Laden wie gewohnt fortführen und optional alle Gutscheine zentral im Dashboard im Blick behalten.',
-  },
-  {
-    question: 'Welche weiteren Vorteile gibt es?',
-    answer: 'Sie können Ihren persönlichen Gutscheinlink direkt an Kunden weitergeben, die bereits Interesse an einem Kauf gezeigt haben – zum Beispiel per E-Mail, WhatsApp oder im persönlichen Gespräch. So gelangen Interessenten ohne Umwege zum Kauf und Sie können zusätzliche Gutscheinverkäufe unkompliziert erzielen.',
-  },
-  {
-    question: 'Darf ich Gutscheine online verkaufen?',
-    answer: 'Ja, der Verkauf von Gutscheinen über Ihre eigene Website ist uneingeschränkt erlaubt. Mit unserem Gutscheinsystem bieten Sie Ihren Kunden lediglich einen zusätzlichen, digitalen Kanal, um bestehende Gutscheine zu kaufen – rechtlich ändert sich dadurch nichts an Ihrem bisherigen Gutscheinverkauf.',
-  },
-];
+  useEffect(() => {
+    if (previousStep.current !== step) {
+      headingRef.current?.focus({ preventScroll: true });
+      headingRef.current?.parentElement?.scrollTo({ top: 0 });
+    }
 
-type SectionProps = {
-  eyebrow: string;
-  title: string;
-  subtitle?: string;
-  maxWidth?: number;
+    previousStep.current = step;
+  }, [step]);
+
+  const downloadVoucher = async () => {
+    if (downloading) return;
+    setDownloading(true);
+    setDownloadError('');
+    let objectURL: string | undefined;
+    try {
+      const { generateGutscheinPDF } = await import('../checkout/lib/generateGutscheinPDF');
+      const blob = await generateGutscheinPDF({
+        unternehmen: companyName,
+        betrag: new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(
+          voucherType === 'value' ? Number(amount) : selectedService.amount,
+        ),
+        gutscheinCode: 'DEMO-NICHT-EINLOESBAR',
+        ausstelltAm: new Intl.DateTimeFormat('de-DE').format(new Date()),
+        website: 'Demo-Gutschein · Nicht einlösbar · Kein Kauf',
+        dienstleistung: voucherType === 'service'
+          ? { shortDesc: selectedService.title, longDesc: `Beispielwert: ${price} · Nur zur Vorschau, nicht einlösbar.` }
+          : undefined,
+        isDemoMode: true,
+      });
+      objectURL = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = objectURL;
+      link.download = valueOnly ? 'Demo-Geschenkgutschein.pdf' : 'Demo-Gutschein-Lindenbluete.pdf';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    } catch (error) {
+      console.error('Demo-Gutschein konnte nicht heruntergeladen werden:', error);
+      setDownloadError('Der Demo-Gutschein konnte nicht erstellt werden. Bitte versuchen Sie es erneut.');
+    } finally {
+      if (objectURL) {
+        const downloadURL = objectURL;
+        setTimeout(() => URL.revokeObjectURL(downloadURL), 1000);
+      }
+      setDownloading(false);
+    }
+  };
+
+  return (
+    <div className={`${heroStyles.visual} ${embedded ? heroStyles.embedded : ''}`}>
+      <figure className={heroStyles.laptop}>
+        <div className={heroStyles.lid}>
+          <div className={heroStyles.camera} aria-hidden="true" />
+          <div className={heroStyles.screen} role="region" aria-label={embedded ? 'Gutschein-Klick-Demo in der Beispiel-Website' : 'Interaktive Gutschein-Klick-Demo'}>
+            <div className={heroStyles.browser}>
+              {onClose ? (
+                <button type="button" className={heroStyles.browserBack} onClick={onClose} aria-label={returnLabel}>←</button>
+              ) : (
+                <div className={heroStyles.dots} aria-hidden="true"><i /><i /><i /></div>
+              )}
+              <div className={heroStyles.address}>Klick-Demo · Keine echte Zahlung</div>
+            </div>
+            <div className={heroStyles.checkout}>
+              <div className={heroStyles.form}>
+                <div className={heroStyles.brand}><Image src="/logo.png" alt="" width={40} height={40} />GutscheinFabrik</div>
+                <p className={heroStyles.label}>{step === 'complete' ? `${companyName} · Demo` : 'Gutschein für'}</p>
+                <h2 ref={headingRef} tabIndex={-1} className={`${heroStyles.shop} ${step === 'complete' ? heroStyles.successHeading : ''}`}>
+                  {step === 'complete' ? 'Vielen Dank für Ihren Einkauf!' : companyName}
+                </h2>
+                {step === 'choose' && (
+                  <form onSubmit={(event) => { event.preventDefault(); setStep('payment'); }}>
+                    <p className={heroStyles.intro}>
+                      {embedded
+                        ? voucherType === 'value' ? 'Ihr Wunschbetrag. Für alle Angebote einlösbar.' : 'Verschenken Sie eine unserer Dienstleistungen.'
+                        : voucherType === 'value' ? 'Geben Sie einen beliebigen Betrag für Ihren Wertgutschein ein. Für alle Angebote möglich.' : 'Verschenken Sie eine spezifische Dienstleistung – der perfekte Gutschein für jeden Anlass.'}
+                    </p>
+                    {!valueOnly && <div className={heroStyles.tabs} role="group" aria-label="Gutscheinart">
+                      <button type="button" aria-pressed={voucherType === 'value'} onClick={() => setVoucherType('value')}>Wertgutschein</button>
+                      <button type="button" aria-pressed={voucherType === 'service'} onClick={() => setVoucherType('service')}>Dienstleistung</button>
+                    </div>}
+                    {voucherType === 'value' ? (
+                      <>
+                        <label className={heroStyles.amountLabel} htmlFor={amountId}>Welchen Betrag möchten Sie schenken?</label>
+                        <div className={heroStyles.amount}>
+                          <input id={amountId} type="number" required min="1" max="10000" step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} />
+                          <span aria-hidden="true">€</span>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className={heroStyles.services} role="group" aria-label="Welche Dienstleistung möchten Sie verschenken?">
+                          <p className={heroStyles.amountLabel}>Welche Dienstleistung möchten Sie verschenken?</p>
+                          {services.map((service, index) => (
+                            <button type="button" key={service.title} aria-pressed={index === serviceIndex} onClick={() => setServiceIndex(index)}>
+                              <span>{service.title}</span><strong>{service.amount} €</strong>
+                            </button>
+                          ))}
+                        </div>
+                      </>
+                    )}
+                    <button type="submit" className={heroStyles.pay}>Jetzt zahlen</button>
+                  </form>
+                )}
+                {step === 'payment' && (
+                  <>
+                    {!valueOnly && <div className={heroStyles.tabs} role="group" aria-label="Gutscheinart">
+                      <button type="button" aria-pressed={voucherType === 'value'} onClick={() => { setVoucherType('value'); setStep('choose'); }}>Wertgutschein</button>
+                      <button type="button" aria-pressed={voucherType === 'service'} onClick={() => { setVoucherType('service'); setStep('choose'); }}>Dienstleistung</button>
+                    </div>}
+                    <div className={heroStyles.selectedVoucher}>
+                      <span>Ausgewählter Gutschein</span>
+                      <strong>{voucherType === 'value' ? 'Freier Betrag' : selectedService.title}</strong>
+                      <b>{price}</b>
+                    </div>
+                    <label className={heroStyles.demoEmail}>
+                      <span>E-Mail-Adresse · Beispiel</span>
+                      <input type="email" value="anna@example.de" readOnly autoComplete="off" />
+                    </label>
+                    <p className={heroStyles.paymentTitle}>Zahlungsmethode wählen</p>
+                    <div className={heroStyles.testCard}>
+                      <div className={heroStyles.paymentMethods} role="group" aria-label="Zahlungsmethode">
+                        <button type="button" aria-pressed={paymentMethod === 'card'} onClick={() => setPaymentMethod('card')}>Karte</button>
+                        <button type="button" aria-pressed={paymentMethod === 'sepa'} onClick={() => setPaymentMethod('sepa')}>SEPA-Lastschrift</button>
+                      </div>
+                      <p className={heroStyles.paymentHint}>Sichere Zahlung · Nur Beispieldaten</p>
+                      {paymentMethod === 'card' ? (
+                        <>
+                          <label className={heroStyles.paymentField}>Kartennummer<input value="4242 4242 4242 4242" readOnly autoComplete="off" /></label>
+                          <div className={heroStyles.paymentRow}>
+                            <label className={heroStyles.paymentField}>Ablaufdatum<input value="12/30" readOnly autoComplete="off" /></label>
+                            <label className={heroStyles.paymentField}>Sicherheitscode<input value="123" readOnly autoComplete="off" /></label>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <label className={heroStyles.paymentField}>Kontoinhaber<input value="Anna Beispiel" readOnly autoComplete="off" /></label>
+                          <label className={heroStyles.paymentField}>IBAN · Beispiel<input value="DE00 0000 0000 0000 0000 00" readOnly autoComplete="off" /></label>
+                          <p className={heroStyles.paymentHint}>Demo-Mandat: Es wird keine Lastschrift eingezogen.</p>
+                        </>
+                      )}
+                    </div>
+                    <button type="button" className={heroStyles.pay} onClick={() => setStep('complete')}>{price} · Testzahlung simulieren</button>
+                    <button type="button" className={heroStyles.back} onClick={() => setStep('choose')}>← Auswahl ändern</button>
+                  </>
+                )}
+                {step === 'complete' && (
+                  <>
+                    <p className={heroStyles.successSummary}>{voucherType === 'value' ? 'Freier Betrag' : selectedService.title} · {price}</p>
+                    <div className={heroStyles.successNotice} role="status">
+                      <CheckCircleIcon aria-hidden="true" />
+                      <span>Demo-Gutschein wurde erstellt.<br />Gutscheincode: DEMO-NICHT-EINLOESBAR</span>
+                    </div>
+                    <p className={heroStyles.intro}>Im echten Kauf erhalten Ihre Kunden den Gutschein automatisch per E-Mail.</p>
+                    <p className={heroStyles.intro}>Sie können Ihren Demo-Gutschein direkt als PDF herunterladen:</p>
+                    {downloadError && <p className={heroStyles.downloadError} role="alert">{downloadError}</p>}
+                    <button type="button" className={heroStyles.pay} disabled={downloading} onClick={() => void downloadVoucher()}>
+                      {downloading ? 'PDF wird erstellt …' : 'Gutschein jetzt herunterladen'}
+                    </button>
+                    <button type="button" className={heroStyles.back} disabled={downloading} onClick={() => { setVoucherType('value'); setAmount('75'); setServiceIndex(0); setPaymentMethod('card'); setDownloadError(''); setStep('choose'); }}>Demo erneut starten</button>
+                  </>
+                )}
+                <p className={heroStyles.secure}>Nur eine Demo. Keine Abbuchung, kein E-Mail-Versand.</p>
+              </div>
+              <div className={heroStyles.photo}>
+                <Image src={imageSrc} alt="" fill sizes="(max-width: 899px) 45vw, 30vw" preload />
+              </div>
+            </div>
+          </div>
+        </div>
+        <div className={heroStyles.base} />
+        <figcaption className={heroStyles.caption}>Jetzt durchklicken · {companyName} · Ohne echte Zahlung</figcaption>
+      </figure>
+    </div>
+  );
+}
+
+export function IndustryBenefits({ companyName, imageSrc, services, children }: {
+  companyName: string;
+  imageSrc: string;
+  services: readonly [{ title: string; amount: number }, ...{ title: string; amount: number }[]];
   children: ReactNode;
+}) {
+  return (
+    <WhyUs
+      example={{ companyName, imageSrc, tagline: 'Ihr Geschäft vor Ort', headline: 'Lieblingsstücke.\nFür Sie.' }}
+      checkoutDemo={(onClose, returnLabel) => (
+        <CheckoutLaptop embedded onClose={onClose} returnLabel={returnLabel} companyName={companyName} imageSrc={imageSrc} services={services} />
+      )}
+    >
+      {children}
+    </WhyUs>
+  );
+}
+
+const VISUAL_CARD_SX = {
+  bgcolor: '#fff',
+  border: `1px solid ${BORDER}`,
+  borderRadius: '1rem',
+  boxShadow: '0 12px 32px rgba(17,24,39,.07)',
+  width: '100%',
+  maxWidth: 480,
+  overflow: 'hidden',
 };
 
-function Section({ eyebrow, title, subtitle, maxWidth = 1120, children }: SectionProps) {
+const VISUAL_LABEL_SX = {
+  color: TEXT_MUTED,
+  fontSize: '.72rem',
+  fontWeight: 700,
+  letterSpacing: '.09em',
+  textTransform: 'uppercase',
+};
+
+type VoucherDesignExample = {
+  companyName: string;
+  imageSrc: string;
+  serviceTitle: string;
+  serviceAmount: number;
+  website: string;
+  valueSlogan: string;
+  valueDescription: string;
+  serviceSlogan: string;
+};
+
+function VoucherDesignVisual({ example }: { example?: VoucherDesignExample }) {
+  const ink = '#513c21';
+  const paper = '#f6f0e7';
+  const design = example ?? {
+    companyName: 'Studio Lindenblüte',
+    imageSrc: '/Lindenbluete.png',
+    serviceTitle: 'Massage\n60 Minuten',
+    serviceAmount: 75,
+    website: 'www.studio-lindenbluete.example',
+    valueSlogan: 'Zeit für Sie.',
+    valueDescription: 'Eine Auszeit verschenken.',
+    serviceSlogan: 'Zeit zum\nLoslassen.',
+  };
+
   return (
-    <Box component="section" sx={{ width: '100%', bgcolor: '#fff', borderTop: `1px solid ${BORDER}`, py: { xs: 7, md: 11 }, px: { xs: 2.5, md: 4 }, boxSizing: 'border-box' }}>
-      <Box sx={{ maxWidth, mx: 'auto' }}>
-        <Box sx={{ textAlign: 'center', maxWidth: 720, mx: 'auto', mb: { xs: 5, md: 7 } }}>
-          <Typography sx={{ color: PRIMARY, fontWeight: 700, fontSize: '.8rem', letterSpacing: '.1em', textTransform: 'uppercase', mb: 1.5 }}>
-            {eyebrow}
-          </Typography>
-          <Typography component="h2" sx={{ fontWeight: 800, color: TEXT, lineHeight: 1.2, fontSize: { xs: '1.75rem', md: '2.4rem' } }}>
-            {title}
-          </Typography>
-          {subtitle && (
-            <Typography sx={{ color: TEXT_MUTED, fontSize: { xs: '1rem', md: '1.1rem' }, lineHeight: 1.7, mt: 2 }}>
-              {subtitle}
-            </Typography>
-          )}
+    <Box sx={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2.5 }}>
+      <Typography component="h3" sx={{ color: TEXT, fontWeight: 700, fontSize: { xs: '1.35rem', md: '1.6rem' }, lineHeight: 1.3, textAlign: 'center', maxWidth: 420 }}>
+        Wir liefern Vorschläge.<br />Sie haben das Design in der Hand.
+      </Typography>
+      <Box sx={{ width: '100%', display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: { xs: 1.5, sm: 2.5 }, '@media (max-width: 359px)': { gridTemplateColumns: 'minmax(0, 1fr)', maxWidth: 240 } }}>
+      {(['value', 'service'] as const).map((type) => (
+      <Box key={type} component="figure" aria-label={type === 'value' ? 'Wertgutschein über 75 Euro' : `Dienstleistungsgutschein für ${design.serviceTitle.replace(/\n/g, ' ')} ohne Preis`} sx={{ m: 0, width: '100%', aspectRatio: '1 / 1.414', containerType: 'inline-size', bgcolor: type === 'value' ? paper : '#153f35', position: 'relative', overflow: 'hidden', boxShadow: '0 16px 32px rgba(34,63,48,.13)', color: type === 'value' ? ink : '#f6f0e7' }}>
+        {type === 'value' ? <>
+        <Box sx={{ position: 'relative', height: '44%', overflow: 'hidden' }}>
+          <Box component="img" src={design.imageSrc} alt="" sx={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+          <Box sx={{ position: 'absolute', inset: 0, bgcolor: `${paper}88` }} />
+          <Box sx={{ position: 'absolute', inset: 0, p: '7cqw' }}>
+            <Typography sx={{ fontSize: '3cqw', letterSpacing: '.17em', textTransform: 'uppercase' }}>{design.companyName}</Typography>
+            <Typography sx={{ fontFamily: 'Georgia, serif', fontStyle: 'italic', fontSize: '14cqw', lineHeight: 1.2, mt: '8cqw' }}>Gutschein</Typography>
+            <Typography sx={{ fontSize: '3cqw', letterSpacing: '.2em', textTransform: 'uppercase', mt: '3cqw' }}>{design.valueSlogan}</Typography>
+          </Box>
         </Box>
-        {children}
+        <Box sx={{ position: 'absolute', top: '44%', bottom: '21%', left: 0, right: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', px: '7cqw', textAlign: 'center', gap: '5cqw' }}>
+          <Typography sx={{ fontFamily: 'Georgia, serif', fontSize: '5cqw', fontStyle: 'italic' }}>{design.valueDescription}</Typography>
+          <Box sx={{ width: '100%', textAlign: 'center' }}>
+            <Typography sx={{ fontFamily: 'Georgia, serif', fontSize: '12cqw', lineHeight: 1.25 }}>
+              75 €
+            </Typography>
+            <Typography sx={{ fontFamily: 'monospace', fontSize: '3cqw', letterSpacing: '.08em', mt: '3cqw' }}>GS-2026-048</Typography>
+          </Box>
+        </Box>
+        </> : <>
+          <Box sx={{ position: 'absolute', top: '6%', left: '8%', right: '8%' }}>
+            <Typography sx={{ fontSize: '3cqw', letterSpacing: '.16em', textTransform: 'uppercase' }}>{design.companyName}</Typography>
+            <Typography sx={{ fontSize: '12cqw', fontWeight: 800, lineHeight: 1.05, letterSpacing: '-.05em', mt: '5cqw', whiteSpace: 'pre-line' }}>{design.serviceSlogan}</Typography>
+          </Box>
+          <Box sx={{ position: 'absolute', top: '31%', left: '8%', right: '8%', height: '29%', borderRadius: '45cqw 45cqw 0 0', overflow: 'hidden' }}>
+            <Box component="img" src={design.imageSrc} alt="" sx={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: '75% center' }} />
+          </Box>
+          <Box sx={{ position: 'absolute', top: '61%', bottom: '21%', left: '8%', right: '8%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center' }}>
+            <Typography sx={{ fontSize: '2.7cqw', letterSpacing: '.2em', textTransform: 'uppercase', color: '#c8dbab', mb: '2cqw' }}>Ihr Erlebnisgutschein</Typography>
+            <Typography sx={{ fontSize: '7cqw', fontWeight: 700, lineHeight: 1.2, whiteSpace: 'pre-line' }}>{design.serviceTitle}</Typography>
+            <Typography sx={{ fontFamily: 'monospace', fontSize: '3cqw', letterSpacing: '.08em', mt: '3cqw' }}>GS-2026-049</Typography>
+          </Box>
+        </>}
+        <Box sx={{ position: 'absolute', bottom: '5%', left: '7%', right: '7%', borderTop: `1px solid ${type === 'value' ? `${ink}44` : '#f6f0e744'}`, pt: '3cqw', textAlign: 'center' }}>
+          <Typography sx={{ fontSize: '2.6cqw', fontWeight: 700 }}>{design.website}</Typography>
+          <Typography sx={{ fontSize: '2.5cqw', mt: '1cqw' }}>Musterstraße 12 · 12345 Musterstadt</Typography>
+          <Typography sx={{ fontSize: '2.5cqw', mt: '.5cqw' }}>Tel. 01234 / 567890</Typography>
+        </Box>
+      </Box>
+      ))}
+      </Box>
+      <Typography sx={{ color: TEXT_MUTED, fontSize: '.7rem', textAlign: 'center' }}>Beispieldesign mit fiktiven Kontaktdaten · Frei gestaltbar</Typography>
+    </Box>
+  );
+}
+
+function PaymentSetupVisual() {
+  const taskGroups = [
+    {
+      title: 'Zwei Schritte für Sie.',
+      label: 'Einmalig zum Start',
+      managed: false,
+      tasks: [
+        { text: 'Stripe-Konto verbinden', detail: 'Damit die Einnahmen direkt bei Ihnen ankommen.' },
+        { text: 'GutscheinLink einbauen', detail: 'Auf Ihrer Website verlinken und mit Kunden teilen.' },
+      ],
+    },
+    {
+      title: 'Den Rest übernehmen wir.',
+      label: 'Für Sie erledigt',
+      managed: true,
+      tasks: [
+        { text: 'Ihr GutscheinLink', detail: 'Von uns erstellt und für Ihr Unternehmen eingerichtet.' },
+        { text: 'Ihre Gutscheine', detail: 'Mit Ihren Angeboten und Ihrem Design.' },
+        { text: 'Kauf, Zahlung und Versand', detail: 'Vollautomatisch – rund um die Uhr.' },
+      ],
+    },
+  ];
+  return (
+    <Box sx={{ width: '100%', maxWidth: 480, display: 'grid', gap: 2.5 }}>
+      {taskGroups.map((group) => (
+        <Box key={group.title} sx={{ p: { xs: 2.5, sm: 3 }, bgcolor: 'var(--marketing-canvas)', border: `1px solid ${BORDER}`, borderRadius: 'var(--marketing-inner-radius)' }}>
+          <Typography sx={{ color: TEXT_MUTED, fontSize: '.7rem', fontWeight: 600, mb: 1 }}>
+            {group.label}
+          </Typography>
+          <Typography component="h3" sx={{ color: TEXT, fontSize: { xs: '1.3rem', sm: '1.5rem' }, lineHeight: 1.15, fontWeight: 700, letterSpacing: '-.04em', mb: 2.5 }}>
+            {group.title}
+          </Typography>
+          <Box component={group.managed ? 'ul' : 'ol'} sx={{ listStyle: 'none', p: 0, m: 0, display: 'grid', gap: 2 }}>
+            {group.tasks.map((task, index) => (
+              <Box component="li" key={task.text} sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.5 }}>
+                {group.managed ? (
+                  <CheckCircleIcon sx={{ color: PRIMARY, fontSize: 22, mt: '2px', flexShrink: 0 }} />
+                ) : (
+                    <Box component="span" aria-hidden="true" sx={{ display: 'grid', placeItems: 'center', width: 26, height: 26, flexShrink: 0, borderRadius: '50%', bgcolor: 'var(--marketing-layer)', color: PRIMARY, fontSize: '.8rem', fontWeight: 700 }}>
+                      {index + 1}
+                    </Box>
+                )}
+                <Box>
+                  <Typography sx={{ color: TEXT, fontSize: '.95rem', fontWeight: 600, lineHeight: 1.4 }}>{task.text}</Typography>
+                  <Typography sx={{ color: TEXT_MUTED, fontSize: '.8rem', lineHeight: 1.5, mt: .5 }}>{task.detail}</Typography>
+                </Box>
+              </Box>
+            ))}
+          </Box>
+        </Box>
+      ))}
+    </Box>
+  );
+}
+
+function SalesDashboardVisual({ example }: { example?: VoucherDesignExample }) {
+  return (
+    <Box sx={{ width: '100%' }}>
+      <Box sx={{ ...VISUAL_CARD_SX, maxWidth: 'none', containerType: 'inline-size', display: 'grid', gridTemplateColumns: '21% minmax(0, 1fr)', bgcolor: '#f7f8fa', color: '#0f172a' }}>
+        <Box sx={{ bgcolor: '#101827', color: '#fff', py: '5cqw', px: '2.5cqw' }}>
+          <Typography sx={{ fontSize: '2.2cqw', fontWeight: 800, mb: '7cqw' }}>Gutscheinfabrik</Typography>
+          {['Einnahmen', 'Meine Gutscheine', 'Design', 'Einstellungen'].map((item, index) => (
+            <Box key={item} sx={{ display: 'flex', alignItems: 'center', gap: '1cqw', fontSize: '1.7cqw', fontWeight: 600, py: '2.5cqw', color: index === 0 ? '#fff' : '#d5dce7' }}>
+              <Box component="span" sx={{ width: '1.4cqw', height: '1.4cqw', borderRadius: index === 0 ? '50%' : '2px', border: '1px solid currentColor', flexShrink: 0 }} />
+              {item}
+            </Box>
+          ))}
+        </Box>
+        <Box sx={{ p: '3cqw', minWidth: 0 }}>
+          <Box sx={{ bgcolor: '#fff', border: `1px solid ${BORDER}`, borderRadius: '2cqw', overflow: 'hidden' }}>
+            <Box sx={{ p: '2.5cqw', borderBottom: `1px solid ${BORDER}` }}>
+              <Typography sx={{ fontSize: '2.5cqw', fontWeight: 800 }}>Verkaufsstatistik nach Monaten</Typography>
+              <Typography sx={{ fontSize: '1.5cqw', color: '#64748b', mt: '1cqw' }}>Monatsabrechnungen mit Provision und Stripe-Gebühren als PDF</Typography>
+            </Box>
+            <Box sx={{ p: '2cqw', display: 'flex', flexDirection: 'column', gap: '1.5cqw' }}>
+              {[
+                { month: 'Oktober 2026', count: '2 Verkäufe', total: '150 €' },
+                { month: 'September 2026', count: '1 Verkauf', total: '89 €' },
+                { month: 'August 2026', count: '1 Verkauf', total: '120 €' },
+              ].map((month) => (
+                <Box key={month.month} sx={{ display: 'flex', alignItems: 'center', gap: '2cqw', p: '2cqw', border: `1px solid ${BORDER}`, borderRadius: '1.5cqw' }}>
+                  <Box sx={{ flex: 1 }}>
+                    <Typography sx={{ fontSize: '1.9cqw', fontWeight: 700 }}>{month.month}</Typography>
+                    <Typography sx={{ fontSize: '1.5cqw', color: '#64748b', mt: '.5cqw' }}>{month.count}</Typography>
+                  </Box>
+                  <Typography sx={{ fontSize: '2cqw', fontWeight: 700, whiteSpace: 'nowrap' }}>{month.total}</Typography>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: '.8cqw', bgcolor: '#1976d2', color: '#fff', borderRadius: '1cqw', p: '1.5cqw', fontSize: '1.5cqw', fontWeight: 700 }}>
+                    <DownloadOutlinedIcon sx={{ fontSize: '2.2cqw' }} /> Übersicht
+                  </Box>
+                </Box>
+              ))}
+            </Box>
+          </Box>
+          <Box sx={{ mt: '3cqw', bgcolor: '#fff', border: `1px solid ${BORDER}`, borderRadius: '2cqw', overflow: 'hidden' }}>
+            <Box sx={{ p: '2.5cqw', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1cqw' }}>
+              <Typography sx={{ fontSize: '2.3cqw', fontWeight: 800 }}>Verkaufte Gutscheine (5)</Typography>
+              <Box sx={{ bgcolor: '#1976d2', color: '#fff', borderRadius: '1cqw', px: '1.5cqw', py: '1cqw', fontSize: '1.5cqw' }}>Alle (5)</Box>
+            </Box>
+            <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1.25fr 1.2fr', gap: '1cqw', bgcolor: '#f7f8fa', px: '2cqw', py: '1.5cqw', fontSize: '1.4cqw', color: '#64748b', textTransform: 'uppercase' }}>
+              <Box>Status</Box><Box>Gutschein-Code</Box><Box>Gutschein / Wert</Box>
+            </Box>
+            {[
+              { status: 'Teilweise', color: '#0284c7', code: 'GS-DEMO-1001', name: 'Wertgutschein', value: '100 €', note: 'Rest 70 €' },
+              { status: 'Offen', color: '#ea580c', code: 'GS-DEMO-1003', name: 'Wertgutschein', value: '50 €', note: '' },
+              { status: 'Eingelöst', color: '#2e7d32', code: 'GS-DEMO-1002', name: example ? example.serviceTitle.replace(/\n/g, ' ') : 'Shiatsu 60 Minuten', value: example ? `${example.serviceAmount} €` : '89 €', note: '' },
+            ].map((sale) => (
+              <Box key={sale.code} sx={{ display: 'grid', gridTemplateColumns: '1fr 1.25fr 1.2fr', alignItems: 'center', gap: '1cqw', p: '2cqw', borderTop: `1px solid ${BORDER}`, bgcolor: sale.status === 'Eingelöst' ? '#f5faff' : '#fff' }}>
+                <Box component="span" sx={{ justifySelf: 'start', color: sale.color, border: '1px solid currentColor', borderRadius: '999px', px: '1cqw', py: '.5cqw', fontSize: '1.5cqw', fontWeight: 700 }}>{sale.status}</Box>
+                <Box component="span" sx={{ fontFamily: 'monospace', fontSize: '1.6cqw', bgcolor: '#f1f5f9', justifySelf: 'start', px: '.5cqw' }}>{sale.code}</Box>
+                <Box>
+                  <Typography sx={{ fontSize: '1.5cqw', color: '#64748b' }}>{sale.name}</Typography>
+                  <Typography sx={{ fontSize: '2cqw', fontWeight: 700, color: '#16866a' }}>{sale.value}</Typography>
+                  {sale.note && <Typography sx={{ fontSize: '1.3cqw', color: '#0284c7', fontWeight: 700 }}>{sale.note}</Typography>}
+                </Box>
+              </Box>
+            ))}
+          </Box>
+        </Box>
+      </Box>
+      <Typography sx={{ fontSize: '.7rem', color: TEXT_MUTED, textAlign: 'center', mt: 2 }}>Dashboard-Vorschau · Beispieldaten</Typography>
+    </Box>
+  );
+}
+
+function PersonalSupportVisual() {
+  return (
+    <Box sx={VISUAL_CARD_SX}>
+      <Box sx={{ p: 2.5, borderBottom: `1px solid ${BORDER}` }}>
+        <Typography sx={{ ...VISUAL_LABEL_SX, mb: 2 }}>Ihr direkter Ansprechpartner</Typography>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+          <Box sx={{ width: 56, height: 56, borderRadius: '50%', bgcolor: PAGE_BG, color: PRIMARY, display: 'grid', placeItems: 'center', fontWeight: 800, fontSize: '1.25rem', flexShrink: 0 }}>LG</Box>
+          <Box>
+            <Typography sx={{ color: TEXT, fontWeight: 800, fontSize: '1.25rem' }}>Leo Götz</Typography>
+            <Typography sx={{ color: TEXT_MUTED, fontSize: '.9rem' }}>GutscheinFabrik</Typography>
+          </Box>
+        </Box>
+      </Box>
+      <Box sx={{ p: 2.5, display: 'flex', flexDirection: 'column', gap: 1.75 }}>
+        <Typography sx={{ color: TEXT_MUTED, lineHeight: 1.6 }}>Kein Ticketsystem, keine Warteschleife, kein Weiterreichen. Schreiben Sie mir direkt – ich kümmere mich darum.</Typography>
+        <Button component="a" href={WHATSAPP_URL} target="_blank" rel="noopener noreferrer" startIcon={<WhatsAppIcon />} variant="contained" disableElevation sx={{ bgcolor: PRIMARY, textTransform: 'none', fontWeight: 700, borderRadius: '0.75rem', py: 1.25, '&:hover': { bgcolor: 'var(--marketing-primary-hover)' } }}>Leo direkt schreiben</Button>
       </Box>
     </Box>
   );
 }
 
-type DemoBandProps = { title: string; text: string; heading?: 'h2' | 'h3' };
+function StepVisual({ index, example }: { index: number; example?: VoucherDesignExample }) {
+  switch (index) {
+    case 0: return <PaymentSetupVisual />;
+    case 1: return <VoucherDesignVisual example={example} />;
+    case 2: return <SalesDashboardVisual example={example} />;
+    default: return <PersonalSupportVisual />;
+  }
+}
 
-function DemoBand({ title, text, heading = 'h3' }: DemoBandProps) {
+const stepIn = keyframes`
+  from { opacity: 0; transform: translateY(14px) scale(.98); }
+  to { opacity: 1; transform: none; }
+`;
+
+export function StepExplorer({ example }: { example?: VoucherDesignExample }) {
+  const [activeIndex, setActiveIndex] = useState(0);
+  const detailId = useId();
+
   return (
-    <Box sx={{ bgcolor: SURFACE, border: `1px solid ${BORDER}`, borderRadius: '1.25rem', p: { xs: 3, md: 5 }, display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: { xs: 3, md: 6 }, alignItems: 'center', textAlign: 'left' }}>
-      <Box>
-        <Typography component={heading} sx={{ fontWeight: 800, color: TEXT, lineHeight: 1.2, fontSize: { xs: '1.5rem', md: '1.9rem' }, mb: 1.5 }}>
-          {title}
+    <Box component="section" sx={SPLIT_SECTION_SX}>
+      <Box sx={{ ...SPLIT_LEFT_SX, justifyContent: 'flex-start' }}>
+        <Typography component="h2" sx={{ ...SECTION_HEADING_SX, mb: 3 }}>
+          Ihr Weg zum GutscheinLink
         </Typography>
-        <Typography sx={{ color: TEXT_MUTED, lineHeight: 1.7 }}>{text}</Typography>
+        <Box component="ol" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+        {STEPS.map((step, index) => {
+          const isActive = index === activeIndex;
+          return (
+            <Box component="li" key={step.title} sx={{ borderBottom: `1px solid ${BORDER}` }}>
+              <Box
+                component="button"
+                type="button"
+                onClick={() => setActiveIndex(index)}
+                aria-pressed={isActive}
+                aria-controls={detailId}
+                sx={{
+                  display: 'grid',
+                  gridTemplateColumns: '28px minmax(0, 1fr) 20px',
+                  columnGap: { xs: 1.5, md: 2 },
+                  width: '100%',
+                  textAlign: 'left',
+                  font: 'inherit',
+                  border: 0,
+                  bgcolor: 'transparent',
+                  px: 0,
+                  py: { xs: 3, md: 4 },
+                  cursor: 'pointer',
+                  color: TEXT,
+                  transition: 'background-color .25s',
+                  '&:hover': { color: PRIMARY },
+                  '&:focus-visible': { outline: `2px solid ${PRIMARY}`, outlineOffset: 4, borderRadius: '0.5rem' },
+                }}
+              >
+                <Typography component="span" sx={{ color: PRIMARY, fontSize: '.9rem', lineHeight: 2 }}>
+                  {String(index + 1).padStart(2, '0')}
+                </Typography>
+                <Typography component="span" sx={{ fontWeight: 500, fontSize: { xs: '1.25rem', md: '1.7rem' }, letterSpacing: '-.025em', lineHeight: 1.25 }}>
+                  {step.title}
+                </Typography>
+                <ArrowForwardIcon sx={{ color: PRIMARY, fontSize: 20, opacity: isActive ? 1 : 0, mt: 0.5 }} />
+              </Box>
+              {isActive && (
+                <Box sx={{ display: 'grid', pb: { xs: 3, md: 4 } }}>
+                  {STEPS.map((detail, detailIndex) => (
+                    <Typography key={detail.title} aria-hidden={detailIndex !== activeIndex} sx={{ gridArea: '1 / 1', visibility: detailIndex === activeIndex ? 'visible' : 'hidden', color: TEXT_MUTED, fontSize: { xs: '1rem', md: '1.1rem' }, lineHeight: 1.75 }}>
+                      {detail.text}
+                    </Typography>
+                  ))}
+                </Box>
+              )}
+            </Box>
+          );
+        })}
+        </Box>
       </Box>
-      <Box sx={{ bgcolor: '#fff', border: `1px solid ${BORDER}`, borderRadius: '1rem', p: { xs: 2.5, md: 3 } }}>
-        <DemoShopGenerator hideHeader compact />
+
+      <Box sx={{ ...SPLIT_RIGHT_SX, bgcolor: 'var(--marketing-layer)' }}>
+        <Box id={detailId} aria-label={STEPS[activeIndex].title} sx={{ width: '100%', maxWidth: 480, display: 'grid' }}>
+          {STEPS.map((step, index) => (
+            <Box key={step.title} aria-hidden={index !== activeIndex} inert={index !== activeIndex} sx={{ gridArea: '1 / 1', minWidth: 0, display: 'flex', alignItems: 'center', visibility: index === activeIndex ? 'visible' : 'hidden', animation: index === activeIndex ? `${stepIn} .45s ease both` : 'none', '@media (prefers-reduced-motion: reduce)': { animation: 'none' } }}>
+              <StepVisual index={index} example={example} />
+            </Box>
+          ))}
       </Box>
+      </Box>
+    </Box>
+  );
+}
+
+export function PurchaseFlow({
+  payoutText = 'Die Einnahmen gehen über Stripe direkt an Ihren Shop.',
+}: { payoutText?: string }) {
+  const headingId = useId();
+  return (
+    <section className={heroStyles.purchaseFlow} aria-labelledby={headingId}>
+      <div className={heroStyles.flowContainer}>
+        <h2 id={headingId}>So einfach läuft ein Gutscheinverkauf.</h2>
+        <p className={heroStyles.flowIntro}>Für Ihre Kunden einfach. Für Sie vollautomatisch.</p>
+        <ol className={heroStyles.flowSteps}>
+          {[
+            { Icon: LanguageOutlinedIcon, title: 'Website besuchen', text: 'Ihr Kunde öffnet den GutscheinLink auf Ihrer Website.' },
+            { Icon: CardGiftcardOutlinedIcon, title: 'Gutschein kaufen', text: 'Betrag oder Leistung auswählen und online bezahlen.' },
+            { Icon: MailOutlinedIcon, title: 'Per E-Mail erhalten', text: 'Der Gutschein wird automatisch per E-Mail zugestellt.' },
+            { Icon: AccountBalanceOutlinedIcon, title: 'Sie erhalten das Geld', text: payoutText },
+          ].map(({ Icon, title, text }, index) => (
+            <li key={title} className={heroStyles.flowStep}>
+              <div className={heroStyles.flowIcon}>
+                <Icon aria-hidden="true" />
+                <span aria-hidden="true">{index + 1}</span>
+              </div>
+              <h3>{title}</h3>
+              <p>{text}</p>
+              {index < 3 && <ArrowForwardIcon className={heroStyles.flowArrow} aria-hidden="true" />}
+            </li>
+          ))}
+        </ol>
+      </div>
+    </section>
+  );
+}
+
+const RECOVER_CLUB_URL = 'https://recover-club.de';
+const RECOVER_CLUB_LOGO = 'https://recover-club.de/wp-content/uploads/recover-club-logo-1.svg';
+
+export function RecoverClubShowcase({ attribution }: { attribution?: string }) {
+  return (
+    <Box component="section" sx={{ bgcolor: '#fff', px: 'var(--section-inset)' }}>
+      <div className={heroStyles.testimonialGrid}>
+      <Box sx={{ ...SPLIT_LEFT_SX, px: 0, alignItems: 'flex-start', justifyContent: 'flex-start' }}>
+        <Typography component="h2" sx={{ ...SECTION_HEADING_SX, mb: 4 }}>
+          Das sagen unsere Kunden
+        </Typography>
+        <Box component="figure" sx={{ m: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
+          <Typography component="blockquote" id="recover-club-quote" sx={{ ...SECTION_HEADING_SX, m: 0, lineHeight: 1.4, fontSize: { xs: '1.4rem', md: '1.75rem' } }}>
+            &bdquo;Mit der GutscheinFabrik können unsere Kunden endlich bequem online Gutscheine kaufen – rund um die Uhr, ohne dass wir uns darum kümmern müssen.&ldquo;
+          </Typography>
+          <Box component="figcaption" sx={{ display: 'flex', alignItems: 'center', gap: 2, mt: 3 }}>
+            <Box component="img" src={RECOVER_CLUB_LOGO} alt="Recover Club" sx={{ display: 'block', width: { xs: 64, md: 76 }, height: 'auto', flexShrink: 0 }} />
+            <Box sx={{ textAlign: 'left', minWidth: 0 }}>
+              <Typography sx={{ color: TEXT, fontWeight: 700, fontSize: { xs: '1.2rem', md: '1.4rem' }, lineHeight: 1.3 }}>Rudolf Hilt</Typography>
+              <Typography sx={{ color: TEXT_MUTED, fontSize: { xs: '.95rem', md: '1rem' }, mt: 0.5 }}>
+                Inhaber ·{' '}
+                <Box component="a" href={RECOVER_CLUB_URL} target="_blank" rel="noopener noreferrer" sx={{ color: PRIMARY, textDecoration: 'none', '&:hover': { textDecoration: 'underline' } }}>
+                  recover-club.de
+                </Box>
+              </Typography>
+            </Box>
+          </Box>
+          {attribution && (
+            <Typography sx={{ color: TEXT_MUTED, fontSize: '.85rem', lineHeight: 1.5, mt: 2 }}>
+              {attribution}
+            </Typography>
+          )}
+          <Box component="a" href={RECOVER_CLUB_URL} target="_blank" rel="noopener noreferrer" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, mt: 2.5, color: PRIMARY, fontWeight: 600, fontSize: '1rem', textDecoration: 'none', '&:hover': { textDecoration: 'underline' } }}>
+            Website & Einbindung ansehen <ArrowForwardIcon sx={{ fontSize: 20 }} />
+          </Box>
+        </Box>
+      </Box>
+      <Box sx={{ ...SPLIT_RIGHT_SX, px: 0 }}>
+        <Box sx={{ width: '100%', maxWidth: { xs: 'none', md: 480 } }}>
+          <Typography component="h2" sx={{ ...SECTION_HEADING_SX, mb: 4, textAlign: { xs: 'left', md: 'center' } }}>
+            Eigenen DemoLink erstellen
+          </Typography>
+          <Box sx={{ '& button[type="submit"]': { bgcolor: PRIMARY, boxShadow: 'none', '&:hover': { bgcolor: 'var(--marketing-primary-hover)', boxShadow: 'none' } } }}>
+            <DemoShopGenerator hideHeader compact />
+          </Box>
+            </Box>
+          </Box>
+          </div>
     </Box>
   );
 }
@@ -168,7 +738,7 @@ export default function GutscheineErklaert() {
   }, []);
 
   return (
-    <Box sx={{ width: '100%', overflowX: 'hidden', fontFamily: 'system-ui, sans-serif', backgroundColor: '#fff' }}>
+    <Box sx={{ '--section-inset': { xs: '20px', md: 'max(48px, calc(25% - 240px))' }, width: '100%', overflowX: 'clip', fontFamily: 'Roboto, Helvetica, Arial, sans-serif', backgroundColor: '#fff', '& > section + section': { borderTop: `1px solid ${BORDER}` } }}>
       {/* Persistent WhatsApp CTA */}
       <Box
         component="a"
@@ -186,204 +756,95 @@ export default function GutscheineErklaert() {
           alignItems: 'center',
           justifyContent: 'center',
           gap: 1,
-          bgcolor: '#25D366',
+          bgcolor: PRIMARY,
           color: 'white',
           textDecoration: 'none',
           fontWeight: 600,
-          width: { xs: 52, md: 'auto' },
-          height: { xs: 52, md: 'auto' },
-          px: { xs: 0, md: 3 },
-          py: { xs: 0, md: 1.4 },
+          width: 52,
+          height: 52,
           borderRadius: '2rem',
-          boxShadow: '0 6px 20px rgba(37,211,102,0.45)',
+          boxShadow: '0 4px 16px rgba(21,63,53,.15)',
           transition: 'transform 0.15s ease, box-shadow 0.15s ease',
           '&:hover': {
-            bgcolor: '#20bd5a',
+            bgcolor: 'var(--marketing-primary-hover)',
             transform: 'translateY(-2px)',
-            boxShadow: '0 10px 24px rgba(37,211,102,0.55)',
+            boxShadow: '0 6px 20px rgba(21,63,53,.2)',
           },
         }}
       >
         <WhatsAppIcon />
-        <Box component="span" sx={{ display: { xs: 'none', md: 'inline' } }}>Schreib mir auf WhatsApp</Box>
       </Box>
 
-      {/* 1. Hero: Angebot + sofortige Demo */}
-      <Box component="section" sx={{ width: '100%', bgcolor: '#fff', py: { xs: 6, md: 10 }, px: { xs: 2.5, md: 4 }, boxSizing: 'border-box' }}>
-        <Box sx={{ maxWidth: 1120, mx: 'auto', display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1.05fr 0.95fr' }, gap: { xs: 5, md: 8 }, alignItems: 'center' }}>
-          <Box>
-            <Typography sx={{ color: PRIMARY, fontWeight: 700, fontSize: '.8rem', letterSpacing: '.1em', textTransform: 'uppercase', mb: 2 }}>
-              Gutscheinsystem für Unternehmen
-            </Typography>
-            <Typography component="h1" sx={{ fontWeight: 800, color: TEXT, lineHeight: 1.12, fontSize: { xs: '2.1rem', md: '3.2rem' }, mb: 2.5 }}>
-              Machen Sie Ihre Website zum Gutscheinshop.
-            </Typography>
-            <Typography sx={{ color: TEXT_MUTED, fontSize: { xs: '1rem', md: '1.15rem' }, lineHeight: 1.7, mb: 4, maxWidth: 520 }}>
-              Wir erkennen passende Angebote und Preise und erstellen sofort eine persönliche Vorschau Ihres GutscheinLinks.
-            </Typography>
-            <Stack spacing={1.5}>
-              {[
-                'In Sekundenschnelle erstellt',
-                'Ihre Angebote und Preise übernommen',
-                'Kostenlos ausprobieren, keine echte Zahlung',
-              ].map((benefit) => (
-                <Box key={benefit} sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
-                  <CheckCircleIcon sx={{ color: '#16866a', fontSize: 22, flexShrink: 0 }} />
-                  <Typography sx={{ color: '#1f2937', fontSize: '1rem', lineHeight: 1.5 }}>{benefit}</Typography>
-                </Box>
-              ))}
-            </Stack>
-          </Box>
+      <section aria-labelledby="hero-heading" className={heroStyles.hero}>
+          <div className={heroStyles.copy}>
+            <h1 id="hero-heading" className={heroStyles.title}>
+              Gutscheine verkaufen.<br />Rund um die Uhr.
+            </h1>
+            <p className={heroStyles.description}>
+              Ihr eigener GutscheinLink. Wir übernehmen die Einrichtung, Zahlung und den Versand.
+            </p>
+              <Button
+                onClick={() => setDemoModalOpen(true)}
+                endIcon={<ArrowForwardIcon />}
+                sx={{ bgcolor: PRIMARY, color: '#fff', textTransform: 'none', fontWeight: 600, fontSize: '1rem', px: 3.5, py: 1.75, borderRadius: '999px', boxShadow: 'none', '&:hover': { bgcolor: 'var(--marketing-primary-hover)', boxShadow: 'none' } }}
+              >
+                Kostenlose Demo ansehen
+              </Button>
+            <p className={heroStyles.note}>
+              Keine Fixkosten. Provision nur bei Verkauf.
+            </p>
+            <div className={heroStyles.contacts}>
+              <a className={heroStyles.contact} href="mailto:gutscheinfabrik@gmail.com">
+                <MailOutlinedIcon sx={{ fontSize: 18 }} /> E-Mail
+              </a>
+              <a className={heroStyles.contact} href={WHATSAPP_URL} target="_blank" rel="noopener noreferrer">
+                <WhatsAppIcon sx={{ fontSize: 18 }} /> WhatsApp
+              </a>
+            </div>
+          </div>
+          <CheckoutLaptop />
+      </section>
 
-          <Box sx={{ width: '100%', maxWidth: 560, justifySelf: { md: 'end' }, mx: { xs: 'auto', md: 0 }, bgcolor: '#fff', borderRadius: '1rem', border: `1px solid ${BORDER}`, boxShadow: '0 20px 50px rgba(17,24,39,0.10)', p: { xs: 2.5, sm: 3.5, md: 4 }, boxSizing: 'border-box' }}>
-            <Typography sx={{ color: PRIMARY, fontWeight: 700, fontSize: '.78rem', letterSpacing: '.1em', textTransform: 'uppercase', mb: 1 }}>
-              Sofortige Vorschau
-            </Typography>
-            <DemoShopGenerator title="GutscheinLink in Sekunden" compact />
-          </Box>
-        </Box>
-      </Box>
+      <WhyUs checkoutDemo={(onClose, returnLabel) => <CheckoutLaptop embedded onClose={onClose} returnLabel={returnLabel} />} />
 
-      <PurchaseDemoSection centered />
+      <RecoverClubShowcase />
+
+      <PurchaseFlow />
+
+      <PurchaseDemoSection compact integrated aligned />
 
       {/* 2. So funktioniert's */}
-      <Section
-        eyebrow="So funktioniert's"
-        title="In drei Schritten zum eigenen Gutscheinverkauf"
-        subtitle="Kein Fixpreis, kein Risiko: Sie zahlen nur eine Provision, wenn tatsächlich ein Gutschein verkauft wird."
-      >
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(3, 1fr)' }, gap: { xs: 3, md: 4 } }}>
-          {STEPS.map((step, index) => (
-            <Box key={step.title} sx={{ bgcolor: SURFACE, border: `1px solid ${BORDER}`, borderRadius: '1rem', p: { xs: 3, md: 4 } }}>
-              <Box sx={{ width: 40, height: 40, borderRadius: '50%', bgcolor: PRIMARY, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, mb: 2.5 }}>
-                {index + 1}
-              </Box>
-              <Typography component="h3" sx={{ fontWeight: 700, color: TEXT, fontSize: '1.2rem', mb: 1.25 }}>
-                {step.title}
-              </Typography>
-              <Typography sx={{ color: TEXT_MUTED, lineHeight: 1.7 }}>{step.text}</Typography>
-            </Box>
-          ))}
-        </Box>
-        <Box sx={{ mt: { xs: 4, md: 5 } }}>
-          <DemoBand
-            title="Schritt 1 direkt ausprobieren"
-            text="Website eingeben und sofort eine persönliche Vorschau Ihres GutscheinLinks erhalten – kostenlos und ohne echte Zahlung."
-          />
-        </Box>
-      </Section>
+      <StepExplorer />
 
-      {/* 3. Zwei Vertriebswege */}
-      <Section
-        eyebrow="Doppelter Nutzen"
-        title="Sie profitieren gleich auf zwei Arten"
-        subtitle="Beides läuft automatisch parallel – Sie müssen sich für keinen Weg entscheiden. Die Provision fällt nur an, wenn über den jeweiligen Weg ein Gutschein verkauft wird."
-      >
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr auto 1fr' }, gap: { xs: 2, md: 3 }, alignItems: 'stretch' }}>
-          {CHANNELS.map((channel, index) => (
-            <Fragment key={channel.title}>
-              {index === 1 && (
-                <Box
-                  aria-hidden
-                  sx={{ alignSelf: 'center', justifySelf: 'center', width: 40, height: 40, borderRadius: '50%', border: `1px solid ${BORDER}`, bgcolor: SURFACE, color: TEXT_MUTED, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.4rem', fontWeight: 500, lineHeight: 1, pb: '2px', boxSizing: 'border-box' }}
-                >
-                  +
-                </Box>
-              )}
-            <Box sx={{ bgcolor: '#fff', border: `1px solid ${BORDER}`, borderTop: `4px solid ${channel.color}`, borderRadius: '1rem', p: { xs: 3, md: 4 }, display: 'flex', flexDirection: 'column' }}>
-              <Typography sx={{ color: channel.color, fontWeight: 700, fontSize: '.8rem', letterSpacing: '.1em', textTransform: 'uppercase', mb: 1 }}>
-                {channel.label}
-              </Typography>
-              <Typography component="h3" sx={{ fontWeight: 700, color: TEXT, fontSize: '1.35rem', mb: 3 }}>
-                {channel.title}
-              </Typography>
-              <Stack spacing={1.75} sx={{ flexGrow: 1 }}>
-                {channel.points.map((point) => (
-                  <Box key={point} sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.25 }}>
-                    <CheckCircleIcon sx={{ color: channel.color, fontSize: 22, mt: 0.2, flexShrink: 0 }} />
-                    <Typography sx={{ color: TEXT_MUTED, lineHeight: 1.6 }}>{point}</Typography>
-                  </Box>
-                ))}
-              </Stack>
-              <Box sx={{ mt: 3.5, pt: 2.5, borderTop: `1px solid ${BORDER}` }}>
-                <Typography sx={{ color: TEXT, fontWeight: 700 }}>{channel.fee}</Typography>
-                <Typography sx={{ color: TEXT_MUTED, fontSize: '.9rem' }}>Keine Fixkosten, keine Grundgebühr</Typography>
-              </Box>
-            </Box>
-            </Fragment>
-          ))}
-        </Box>
-      </Section>
-
-      {/* 4. Referenz */}
-      <Section
-        eyebrow="Referenz"
-        title="So sieht es bei einem erfolgreichen Partner aus"
-        subtitle="Am besten lässt sich unser System an einem bereits aktiven Gutscheinshop erklären."
-        maxWidth={760}
-      >
-        <Box sx={{ textAlign: 'center' }}>
-          <Button
-            component="a"
-            href="https://recover-club.de"
-            target="_blank"
-            rel="noopener noreferrer"
-            variant="outlined"
-            sx={{ color: PRIMARY, borderColor: PRIMARY, textTransform: 'none', fontWeight: 600, fontSize: '1rem', px: 3.5, py: 1.2, borderRadius: '0.75rem', '&:hover': { borderColor: PRIMARY_DARK, bgcolor: 'rgba(79,70,229,0.06)' } }}
-          >
-            Recover-Club.de ansehen
-          </Button>
-        </Box>
-      </Section>
-
-      {/* 5. FAQ */}
-      <Section
-        eyebrow="Häufige Fragen"
-        title="Antworten auf die wichtigsten Fragen"
-        maxWidth={820}
-      >
-        <Stack spacing={1.5}>
-          {FAQS.map(({ question, answer }) => (
-            <Accordion
-              key={question}
-              disableGutters
-              elevation={0}
-              sx={{ border: `1px solid ${BORDER}`, borderRadius: '0.75rem !important', bgcolor: '#fff', '&::before': { display: 'none' }, overflow: 'hidden' }}
-            >
-              <AccordionSummary expandIcon={<ExpandMoreIcon />} sx={{ px: { xs: 2, md: 3 }, py: 0.75 }}>
-                <Typography component="h3" sx={{ fontWeight: 700, color: TEXT, fontSize: { xs: '1rem', md: '1.1rem' } }}>
-                  {question}
-                </Typography>
-              </AccordionSummary>
-              <AccordionDetails sx={{ px: { xs: 2, md: 3 }, pb: 3, pt: 0 }}>
-                <Typography sx={{ color: TEXT_MUTED, lineHeight: 1.75 }}>{answer}</Typography>
-              </AccordionDetails>
-            </Accordion>
-          ))}
-        </Stack>
-      </Section>
-
-      {/* 6. Abschluss-CTA */}
-      <Box component="section" sx={{ width: '100%', bgcolor: '#fff', borderTop: `1px solid ${BORDER}`, py: { xs: 7, md: 11 }, px: { xs: 2.5, md: 4 }, boxSizing: 'border-box', textAlign: 'center' }}>
-        <Box sx={{ maxWidth: 1120, mx: 'auto' }}>
-          <DemoBand
-            heading="h2"
-            title="Erstellen Sie jetzt Ihren GutscheinLink"
-            text="Geben Sie Ihre Website ein und erhalten Sie direkt einen persönlichen Demo-Link."
-          />
-          <Typography sx={{ mt: 3, fontSize: '.95rem' }}>
-            <Box
-              component="a"
-              href={WHATSAPP_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              sx={{ color: PRIMARY, fontWeight: 600, textDecoration: 'none', '&:hover': { textDecoration: 'underline' } }}
-            >
-              oder direkt schreiben: {WHATSAPP_DISPLAY}
-            </Box>
-          </Typography>
-        </Box>
-      </Box>
+      <section className={heroStyles.closing} aria-labelledby="try-demo-heading">
+        <div className={`${heroStyles.testimonialGrid} ${heroStyles.closingGrid}`}>
+          <div className={heroStyles.closingCopy}>
+            <h2 id="try-demo-heading">Jetzt unverbindlich ausprobieren.</h2>
+            <p>So sieht Ihr eigener GutscheinLink aus. Website eingeben und Ihre kostenlose Demo erhalten.</p>
+            <p className={heroStyles.contextLinks}>
+              Sie betreiben ein Ladengeschäft? Entdecken Sie unser <Link href="/branchen/einzelhandel">Gutscheinsystem für den Einzelhandel</Link>.
+              Konkrete Ideen für zusätzliche Verkäufe finden Sie im Ratgeber <Link href="/blog/mehr-umsatz-mit-gutscheinen">Mehr Umsatz mit Gutscheinen</Link>.
+            </p>
+            <p className={heroStyles.contextLinks}>
+              Nach dem Verkauf behalten Sie mit dem <Link href="/app-info">Gutschein-Manager für Verwaltung und Einlösung</Link> den Überblick.
+            </p>
+            <span>Keine Fixkosten. Kein Abo.</span>
+          </div>
+          <Box sx={{ width: '100%', maxWidth: 480, justifySelf: 'center', '& button[type="submit"]': { bgcolor: PRIMARY, borderRadius: '999px', boxShadow: 'none', '&:hover': { bgcolor: 'var(--marketing-primary-hover)', boxShadow: 'none' } } }}>
+            <DemoShopGenerator hideHeader compact />
+          </Box>
+        </div>
+        <div className={heroStyles.personalContact}>
+          <span className={heroStyles.contactAvatar} aria-hidden="true">LG</span>
+          <h2>Schreiben Sie mir gerne.</h2>
+          <p>Fragen, Ideen oder bereit für Ihren GutscheinLink?<br />Ich freue mich, von Ihnen zu hören.</p>
+          <div className={heroStyles.contactActions}>
+            <a href="mailto:gutscheinfabrik@gmail.com"><MailOutlinedIcon /> E-Mail schreiben</a>
+            <a href={WHATSAPP_URL} target="_blank" rel="noopener noreferrer"><WhatsAppIcon /> Auf WhatsApp schreiben</a>
+          </div>
+          <span className={heroStyles.signature}>Leo Götz <span>· GutscheinFabrik</span></span>
+        </div>
+      </section>
 
       <Dialog
         open={demoModalOpen}

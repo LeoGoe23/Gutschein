@@ -1,0 +1,11 @@
+.dropdown { position: relative; color: inherit; }
+.trigger { display: flex; align-items: center; gap: 5px; padding: 6px 8px; border-radius: 4px; list-style: none; cursor: pointer; font-family: Roboto, Helvetica, Arial, sans-serif; font-size: .875rem; font-weight: 500; line-height: 1.75; letter-spacing: .02857em; text-transform: uppercase; }
+.trigger::-webkit-details-marker { display: none; }
+.trigger svg { width: 18px; height: 18px; transition: transform .15s; }
+.dropdown[open] .trigger svg { transform: rotate(180deg); }
+.trigger:hover { background: rgba(0, 0, 0, .04); }
+.trigger:focus-visible { outline: 2px solid var(--marketing-primary); outline-offset: 3px; }
+.panel { position: absolute; top: calc(100% + 8px); left: 0; z-index: 10; display: grid; min-width: 210px; padding: 8px; border: 1px solid #e5e7eb; border-radius: 12px; background: #fff; box-shadow: 0 12px 32px rgba(17, 24, 39, .12); }
+.panel a { display: block; padding: 11px 14px; border-radius: 6px; color: #242424; font-size: 14px; line-height: 1.5; text-decoration: none; }
+.panel a:hover, .panel a:focus-visible { background: #f5f5f4; }
+.panel a:focus-visible { outline: 2px solid var(--marketing-primary); }

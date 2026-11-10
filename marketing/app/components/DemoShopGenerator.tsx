@@ -14,15 +14,16 @@ import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
 import BoltIcon from '@mui/icons-material/Bolt';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
+import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || (process.env.NODE_ENV === 'development'
   ? 'http://localhost:8080'
   : 'https://gutschein-backend.fly.dev');
 
 type CreatedDemo = { companyName: string; checkoutUrl: string; serviceCount: number };
-type Props = { title?: string; compact?: boolean; hideHeader?: boolean };
+type Props = { title?: string; compact?: boolean; hideHeader?: boolean; inline?: boolean };
 
-export default function DemoShopGenerator({ title = 'Ihre Website eingeben', compact = false, hideHeader = false }: Props) {
+export default function DemoShopGenerator({ title = 'Ihre Website eingeben', compact = false, hideHeader = false, inline = false }: Props) {
   const [website, setWebsite] = useState('');
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
@@ -88,7 +89,7 @@ export default function DemoShopGenerator({ title = 'Ihre Website eingeben', com
         </Box>
       ) : (
         <Box>
-          <Typography component="p" sx={{ color: '#4f46e5', fontSize: '.78rem', fontWeight: 750, letterSpacing: '.08em', textTransform: 'uppercase', mb: 1 }}>
+          <Typography component="p" sx={{ color: 'var(--marketing-primary, #1967b3)', fontSize: '.78rem', fontWeight: 750, letterSpacing: '.08em', textTransform: 'uppercase', mb: 1 }}>
             Kostenlose Vorschau
           </Typography>
           <Typography component="h2" sx={{ fontSize: { xs: '1.45rem', md: '1.75rem' }, lineHeight: 1.2, fontWeight: 750, color: '#222' }}>
@@ -100,7 +101,7 @@ export default function DemoShopGenerator({ title = 'Ihre Website eingeben', com
         </Box>
       )}
       <Box component="form" onSubmit={createDemoLink}>
-        <Stack spacing={1.5}>
+        <Stack direction={inline ? { xs: 'column', sm: 'row' } : 'column'} spacing={1.5} sx={{ alignItems: 'stretch' }}>
           <TextField
             label="Website-Adresse"
             required
@@ -111,24 +112,32 @@ export default function DemoShopGenerator({ title = 'Ihre Website eingeben', com
             autoComplete="url"
             slotProps={{ htmlInput: { inputMode: 'url', autoCapitalize: 'none', autoCorrect: 'off' } }}
             disabled={creating}
+            sx={inline ? { flex: 1, '& .MuiOutlinedInput-root': { borderRadius: '12px', bgcolor: '#fff' } } : undefined}
           />
           <Button
             type="submit"
             variant="contained"
             size="large"
             disabled={creating}
-            startIcon={creating ? <CircularProgress size={18} color="inherit" /> : <AutoAwesomeIcon />}
-            sx={{ minHeight: 52, bgcolor: '#4f46e5', borderRadius: 1.5, fontSize: '1rem', fontWeight: 700, textTransform: 'none', '&:hover': { bgcolor: '#4338ca' } }}
+            startIcon={creating ? <CircularProgress size={18} color="inherit" /> : inline ? undefined : <AutoAwesomeIcon />}
+            endIcon={inline && !creating ? <ArrowForwardIcon /> : undefined}
+            disableElevation={inline}
+            sx={{ minHeight: inline ? 56 : 52, bgcolor: inline ? '#16866a' : '#4f46e5', borderRadius: inline ? '12px' : 1.5, px: inline ? 3 : undefined, flexShrink: 0, fontSize: '1rem', fontWeight: 700, textTransform: 'none', '&:hover': { bgcolor: inline ? '#116d56' : '#4338ca' } }}
           >
-            {creating ? 'Wird erstellt …' : compact ? 'Vorschau jetzt erstellen' : 'GutscheinLink erstellen'}
+            {creating ? 'Wird erstellt …' : inline ? 'Meinen Shop ansehen' : compact ? 'Vorschau jetzt erstellen' : 'GutscheinLink erstellen'}
           </Button>
-          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 0.75, color: '#16866a' }}>
+          {!inline && <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 0.75, color: '#16866a' }}>
             <BoltIcon sx={{ fontSize: 18 }} />
             <Typography variant="body2" sx={{ fontWeight: 600 }}>In Sekundenschnelle erstellt</Typography>
-          </Box>
+          </Box>}
         </Stack>
       </Box>
-      {!compact && (
+      {inline && (
+        <Typography sx={{ color: '#687180', fontSize: '.85rem', textAlign: 'center' }}>
+          Kostenlose Vorschau
+        </Typography>
+      )}
+      {!compact && !inline && (
         <Typography variant="caption" sx={{ color: '#687180', lineHeight: 1.5 }}>
           Keine echte Zahlung. Einen Demo-Testgutschein versenden Sie nur ausdrücklich.
         </Typography>

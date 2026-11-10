@@ -91,6 +91,9 @@ export default function MoreVoucherRevenueArticle() {
             <Typography sx={{ mt: 2, maxWidth: 760, fontSize: { xs: '1rem', md: '1.1rem' }, lineHeight: 1.7, color: '#555' }}>
               Digitale Gutscheine eröffnen lokalen Unternehmen zusätzliche Wege, ihr Angebot zu verkaufen und neue Kundinnen und Kunden zu erreichen. Entscheidend sind ein passender Verkaufskanal, klare Informationen und ein unkomplizierter Kauf.
             </Typography>
+            <Typography sx={{ mt: 2, lineHeight: 1.7 }}>
+              Für Boutiquen, Buchhandlungen und andere lokale Geschäfte: <Link href="/branchen/einzelhandel">Gutscheinsystem für den Einzelhandel kennenlernen</Link>.
+            </Typography>
             <Box sx={{ position: 'relative', width: '100%', maxWidth: 520, aspectRatio: '16 / 9', mt: 3, overflow: 'hidden', borderRadius: 2, bgcolor: '#ededed' }}>
               <Image src="/Gutscheineerklaert.png" alt="Übergabe eines Gutscheins im lokalen Geschäft" fill sizes="(max-width: 600px) 100vw, 520px" style={{ objectFit: 'contain', padding: 8 }} priority />
             </Box>

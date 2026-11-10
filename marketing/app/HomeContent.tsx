@@ -10,8 +10,8 @@ import { ContactRequestLink } from './components/ContactRequestProvider';
 export function HomeHeroCopy() {
   return (
     <>
-      <h1 className={styles.heroTitle}>Ihr Gutscheinsystem, um Gutscheine online zu verkaufen</h1>
-      <p className={styles.heroDescription}>Wir richten Ihr Gutscheinsystem ein und wickeln den Verkauf für Sie ab – digitale Gutscheine, die Ihre Kunden direkt online kaufen können. Schnell, unkompliziert und ohne technische Hürden.</p>
+      <h1 className={`${styles.heroTitle} ${styles.homeHeadline}`}>Ihr Gutscheinsystem.<br /><span>Gutscheine online verkaufen.</span></h1>
+      <p className={styles.heroDescription}>Ihr digitales Gutscheinsystem für Verkäufe über Ihre Website. Wir richten alles ein – Ihre Kunden kaufen online, Zahlung und Gutscheinversand laufen automatisch.</p>
     </>
   );
 }
@@ -22,6 +22,10 @@ export function HomeGeneratorCopy() {
       <p className={styles.eyebrow}>DIREKT AUSPROBIEREN</p>
       <h2 className={styles.generatorTitle}>Direkt sehen, wie es funktioniert</h2>
       <p className={styles.heroDescription}>Website eingeben und in Sekundenschnelle einen persönlichen Gutscheinshop mit Angeboten, Preisen und passendem Bild erhalten.</p>
+      <p className={styles.contextLinks}>
+        <Link href="/gutscheine-erklaert">So funktioniert unser Gutscheinsystem</Link> – von der Einrichtung bis zum Versand.
+        Für lokale Geschäfte zeigen wir ein konkretes Beispiel zum <Link href="/branchen/einzelhandel">Gutscheinverkauf im Einzelhandel</Link>.
+      </p>
       <ul className={styles.heroBenefits}>
         {[
           'Angebote und Preise automatisch erkennen',
@@ -74,7 +78,7 @@ export function HomeAppSection() {
           </ul>
           <div className={styles.appActions}>
             <a href="https://apps.apple.com/de/app/gutschein-manager/id6757339464" target="_blank" rel="noopener noreferrer" className={styles.appDownload}><SmartphoneIcon />Jetzt herunterladen</a>
-            <Link href="/app-info" className={styles.appInfo}>Infos zur App</Link>
+            <Link href="/app-info" className={styles.appInfo}>Gutscheine mit dem Gutschein-Manager verwalten</Link>
           </div>
         </div>
         <div className={styles.phoneContainer}>
@@ -134,7 +138,7 @@ export function HomeFooter({ interactive = true }: { interactive?: boolean }) {
           <p>Die Plattform für digitale Gutscheine. Einfach. Schnell. Flexibel. Für Unternehmen und Kunden.</p>
         </div>
         <div><h3>Unternehmen</h3><nav aria-label="Unternehmen">{interactive ? <HomeActionButton action="login" className={styles.footerLink}>Für Partner</HomeActionButton> : <Link href="/?login=true">Für Partner</Link>}<Link href="/#vorteile">Vorteile</Link><ContactRequestLink>Kontakt</ContactRequestLink></nav></div>
-        <div><h3>Entdecken</h3><nav aria-label="Entdecken"><Link href="/#widget-demo">Demo ansehen</Link><Link href="/app-info">Gutschein-Manager</Link><Link href="/blog">Blog</Link>{interactive ? <HomeActionButton action="cookies" className={styles.footerLink}>Cookie-Einstellungen</HomeActionButton> : <Link href="/?cookie-settings=true">Cookie-Einstellungen</Link>}</nav></div>
+        <div><h3>Entdecken</h3><nav aria-label="Entdecken"><Link href="/#widget-demo">Demo ansehen</Link><Link href="/branchen">Gutscheinsystem nach Branche</Link><Link href="/app-info">Gutschein-Manager</Link><Link href="/blog">Blog</Link>{interactive ? <HomeActionButton action="cookies" className={styles.footerLink}>Cookie-Einstellungen</HomeActionButton> : <Link href="/?cookie-settings=true">Cookie-Einstellungen</Link>}</nav></div>
         <div><h3>Rechtliches</h3><nav aria-label="Rechtliches"><Link href="/agb">AGB</Link><Link href="/datenschutz">Datenschutz</Link><Link href="/impressum">Impressum</Link></nav></div>
         <div className={styles.footerContact}><h3>Kontakt</h3><p>GutscheinFabrik GbR<br />Leonhard Götz<br />Konrad Blersch<br />Stünzbach 4a<br />Buch am Erlbach</p></div>
       </div>

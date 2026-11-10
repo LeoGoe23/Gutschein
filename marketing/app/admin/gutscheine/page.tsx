@@ -5,7 +5,6 @@ import {
   Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent,
   DialogTitle, FormControl, IconButton, InputLabel, MenuItem, Paper, Select, Stack,
   TextField, Typography,
-  ToggleButton, ToggleButtonGroup,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteIcon from '@mui/icons-material/Delete';
@@ -13,14 +12,7 @@ import EditIcon from '@mui/icons-material/Edit';
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp';
 import { collection, doc, getDoc, getDocs, updateDoc } from 'firebase/firestore';
-import { auth, db } from '../../firebase';
-import { MAX_PRICE_LIST_PDF_BYTES, priceListPdfToDataUrl } from '../priceListUpload';
-import PriceDetailLinks from '../PriceDetailLinks';
-import PriceListReview, { type PriceListReviewItem } from '../PriceListReview';
-
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || (process.env.NODE_ENV === 'development'
-  ? 'http://localhost:8080'
-  : 'https://gutschein-backend.fly.dev');
+import { db } from '../../firebase';
 
 type Variante = { name: string; preis: number; beschreibung?: string };
 type Gutschein = {
@@ -38,36 +30,6 @@ type Shop = { id: string; unternehmensname: string; email: string };
 type EditGutschein = Partial<Gutschein>;
 type GutscheinImportGruppe = { name: string; beschreibung: string; varianten: Variante[] };
 type GutscheinImportErgebnis = { gruppen: GutscheinImportGruppe[]; fehler: string[] };
-type PreisAngebot = { name: string; variantName?: string; description: string; price: number; sourceUrl: string };
-type PreisAnalyse = { website: string; services: PreisAngebot[]; scannedPages: Array<{ url: string; title: string; source: string }> };
-type PreisZiel = { key: string; gutscheinId: string; variantenIndex: number | null; name: string; variantName?: string; preis: number };
-type PreisVorschlag = { angebot: PreisAngebot; zielKey: string };
-
-const euroFormatter = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' });
-
-function normalizePriceMatch(value: string) {
-  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('de-DE').replace(/[^a-z0-9]+/g, ' ').trim();
-}
-
-function getPriceTargets(gutscheine: Gutschein[]): PreisZiel[] {
-  return gutscheine
-    .filter((gutschein) => gutschein.typ === 'dienstleistung')
-    .flatMap<PreisZiel>((gutschein) => gutschein.varianten.length
-      ? gutschein.varianten.map((variante, index) => ({
-          key: `${gutschein.id}:variant:${index}`,
-          gutscheinId: gutschein.id,
-          variantenIndex: index,
-          name: gutschein.name,
-          variantName: variante.name,
-          preis: variante.preis,
-        }))
-      : [{ key: `${gutschein.id}:single`, gutscheinId: gutschein.id, variantenIndex: null, name: gutschein.name, preis: gutschein.preis }]);
-}
-
-function getExactPriceTarget(angebot: PreisAngebot, targets: PreisZiel[]) {
-  const sourceName = normalizePriceMatch([angebot.name, angebot.variantName].filter(Boolean).join(' '));
-  return targets.find((target) => normalizePriceMatch([target.name, target.variantName].filter(Boolean).join(' ')) === sourceName)?.key || '';
-}
 
 function parseGutscheinListe(input: string): GutscheinImportErgebnis {
   const gruppen: GutscheinImportGruppe[] = [];
@@ -260,18 +222,6 @@ export default function AdminGutscheinVerwaltungPage() {
   const [importDialogOpen, setImportDialogOpen] = useState(false);
   const [importText, setImportText] = useState('');
   const [importErgebnis, setImportErgebnis] = useState<GutscheinImportErgebnis | null>(null);
-  const [pricePageUrl, setPricePageUrl] = useState('');
-  const [priceInputMode, setPriceInputMode] = useState<'url' | 'text' | 'pdf'>('url');
-  const [priceListText, setPriceListText] = useState('');
-  const [priceListPdf, setPriceListPdf] = useState<File | null>(null);
-  const [priceDetailUrls, setPriceDetailUrls] = useState<string[]>(['']);
-  const [priceInstructions, setPriceInstructions] = useState('');
-  const [priceAnalysis, setPriceAnalysis] = useState<PreisAnalyse | null>(null);
-  const [priceProposals, setPriceProposals] = useState<PreisVorschlag[]>([]);
-  const [priceAnalysisLoading, setPriceAnalysisLoading] = useState(false);
-  const [priceApplyLoading, setPriceApplyLoading] = useState(false);
-  const [priceSyncError, setPriceSyncError] = useState('');
-  const [priceSyncSuccess, setPriceSyncSuccess] = useState('');
   const [isNew, setIsNew] = useState(false);
   const [hasVarianten, setHasVarianten] = useState(false);
   const [editGutschein, setEditGutschein] = useState<EditGutschein>({});
@@ -283,7 +233,7 @@ export default function AdminGutscheinVerwaltungPage() {
       try {
         const snapshot = await getDocs(collection(db, 'users'));
         if (!active) return;
-        const list = snapshot.docs.filter((shopDoc) => shopDoc.data().isDemo !== true).map((shopDoc) => {
+        const list = snapshot.docs.map((shopDoc) => {
           const data = shopDoc.data();
           return {
             id: shopDoc.id,
@@ -326,155 +276,6 @@ export default function AdminGutscheinVerwaltungPage() {
       setLoading(false);
     }
   }
-
-  const analyzePagePrices = async () => {
-    if (!selectedShopId) return;
-    const textMode = priceInputMode === 'text';
-    const pdfMode = priceInputMode === 'pdf';
-    if (textMode ? !priceListText.trim() : pdfMode ? !priceListPdf && !pricePageUrl.trim() : !pricePageUrl.trim()) {
-      setPriceSyncError(textMode ? 'Bitte füge den Preislistentext ein.' : pdfMode ? 'Bitte wähle ein PDF aus oder gib einen PDF-Link ein.' : 'Bitte gib einen Link zur Preis- oder Angebotsseite ein.');
-      return;
-    }
-
-    setPriceAnalysisLoading(true);
-    setPriceSyncError('');
-    setPriceSyncSuccess('');
-    setPriceAnalysis(null);
-    setPriceProposals([]);
-    try {
-      const user = auth.currentUser;
-      if (!user) throw new Error('Bitte melde Dich erneut im Admin-Bereich an.');
-      const pdfDataUrl = pdfMode && priceListPdf ? await priceListPdfToDataUrl(priceListPdf) : '';
-      const response = await fetch(`${API_BASE}/api/admin/gutscheine/analyze-prices`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${await user.getIdToken()}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          website: pricePageUrl.trim(),
-          ...(textMode && { text: priceListText.trim() }),
-          ...(pdfMode && priceListPdf ? { pdfDataUrl } : pdfMode ? { pdfUrl: pricePageUrl.trim() } : {}),
-          detailUrls: priceDetailUrls.map((url) => url.trim()).filter(Boolean),
-          instructions: priceInstructions.trim(),
-        }),
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'Seitenpreise konnten nicht analysiert werden.');
-
-      const analysis = result as PreisAnalyse;
-      const services = Array.isArray(analysis.services) ? analysis.services : [];
-      const targets = getPriceTargets(gutscheine);
-      const assigned = new Set<string>();
-      setPriceAnalysis({
-        website: analysis.website,
-        services,
-        scannedPages: Array.isArray(analysis.scannedPages) ? analysis.scannedPages : [],
-      });
-      setPriceProposals(services.map((angebot) => {
-        const exactMatch = getExactPriceTarget(angebot, targets);
-        const zielKey = exactMatch && !assigned.has(exactMatch) ? exactMatch : '';
-        if (zielKey) assigned.add(zielKey);
-        return { angebot, zielKey };
-      }));
-    } catch (analysisError) {
-      setPriceSyncError(analysisError instanceof Error ? analysisError.message : 'Seitenpreise konnten nicht analysiert werden.');
-    } finally {
-      setPriceAnalysisLoading(false);
-    }
-  };
-
-  const replaceServiceList = async () => {
-    if (!selectedShopId || !priceAnalysis?.services.length) return;
-    const confirmed = window.confirm(`Die bisherige Dienstleistungsliste wird durch ${priceAnalysis.services.length} erkannte Preisoption(en) ersetzt. Freie Wertgutscheine bleiben erhalten. Fortfahren?`);
-    if (!confirmed) return;
-
-    setPriceApplyLoading(true);
-    setPriceSyncError('');
-    setPriceSyncSuccess('');
-    try {
-      const user = auth.currentUser;
-      if (!user) throw new Error('Bitte melde Dich erneut im Admin-Bereich an.');
-      const response = await fetch(`${API_BASE}/api/admin/gutscheine/replace-services`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${await user.getIdToken()}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ shopId: selectedShopId, services: priceAnalysis.services }),
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'Dienstleistungsliste konnte nicht ersetzt werden.');
-      await loadGutscheine(selectedShopId);
-      setPriceSyncSuccess(`Dienstleistungsliste ersetzt: ${result.replaced} Preisoption(en).`);
-      setPriceAnalysis(null);
-      setPriceProposals([]);
-    } catch (replaceError) {
-      setPriceSyncError(replaceError instanceof Error ? replaceError.message : 'Dienstleistungsliste konnte nicht ersetzt werden.');
-    } finally {
-      setPriceApplyLoading(false);
-    }
-  };
-
-  const applyPriceProposals = async () => {
-    const selected = priceProposals.filter((proposal) => proposal.zielKey);
-    if (!selected.length) {
-      setPriceSyncError('Ordne mindestens einen erkannten Preis einem bestehenden Gutschein zu.');
-      return;
-    }
-    if (new Set(selected.map((proposal) => proposal.zielKey)).size !== selected.length) {
-      setPriceSyncError('Ein Gutschein ist mehrfach zugeordnet. Bitte prüfe die Zuordnung.');
-      return;
-    }
-    if (!window.confirm(`${selected.length} Gutscheinpreis(e) für ${shops.find((shop) => shop.id === selectedShopId)?.unternehmensname || 'diesen Shop'} übernehmen?`)) return;
-
-    setPriceApplyLoading(true);
-    setPriceSyncError('');
-    setPriceSyncSuccess('');
-    try {
-      const shopRef = doc(db, 'users', selectedShopId);
-      const shopSnapshot = await getDoc(shopRef);
-      if (!shopSnapshot.exists()) throw new Error('Shop nicht gefunden.');
-      const checkout = shopSnapshot.data().Checkout || {};
-      const voucherTypes = { ...(checkout.Gutscheinarten || {}) } as Record<string, Record<string, unknown>>;
-      const targets = getPriceTargets(gutscheine);
-
-      selected.forEach((proposal) => {
-        const target = targets.find((item) => item.key === proposal.zielKey);
-        const voucher = target ? voucherTypes[target.gutscheinId] : null;
-        if (!target || !voucher) throw new Error('Ein zugeordneter Gutschein wurde zwischenzeitlich geändert. Bitte lade die Liste neu.');
-        if (target.variantenIndex === null) {
-          const currentName = String(voucher.name || '');
-          const currentPrice = Number(voucher.preis ?? voucher.betrag) || 0;
-          if (normalizePriceMatch(currentName) !== normalizePriceMatch(target.name) || currentPrice !== target.preis) {
-            throw new Error('Ein zugeordneter Gutschein wurde zwischenzeitlich geändert. Bitte lade die Liste neu.');
-          }
-          voucherTypes[target.gutscheinId] = {
-            ...voucher,
-            preis: proposal.angebot.price,
-            ...(Object.prototype.hasOwnProperty.call(voucher, 'betrag') && { betrag: proposal.angebot.price }),
-          };
-          return;
-        }
-
-        const variants = Array.isArray(voucher.varianten) ? [...voucher.varianten] : [];
-        const rawVariant = variants[target.variantenIndex];
-        if (!rawVariant || typeof rawVariant !== 'object') throw new Error('Eine zugeordnete Variante wurde zwischenzeitlich geändert. Bitte lade die Liste neu.');
-        const variant = rawVariant as Record<string, unknown>;
-        const currentName = `${String(voucher.name || '')} ${String(variant.name || '')}`;
-        const currentPrice = Number(variant.preis) || 0;
-        if (normalizePriceMatch(currentName) !== normalizePriceMatch([target.name, target.variantName].filter(Boolean).join(' ')) || currentPrice !== target.preis) {
-          throw new Error('Eine zugeordnete Variante wurde zwischenzeitlich geändert. Bitte lade die Liste neu.');
-        }
-        variants[target.variantenIndex] = { ...rawVariant, preis: proposal.angebot.price };
-        voucherTypes[target.gutscheinId] = { ...voucher, varianten: variants };
-      });
-
-      await updateDoc(shopRef, { 'Checkout.Gutscheinarten': voucherTypes });
-      await loadGutscheine(selectedShopId);
-      setPriceSyncSuccess(`${selected.length} Gutscheinpreis(e) wurden aktualisiert.`);
-      setPriceAnalysis(null);
-      setPriceProposals([]);
-    } catch (applyError) {
-      setPriceSyncError(applyError instanceof Error ? applyError.message : 'Preise konnten nicht übernommen werden.');
-    } finally {
-      setPriceApplyLoading(false);
-    }
-  };
 
   const saveOrder = async (items: Gutschein[]) => {
     const ordered = items.map((item, index) => ({ ...item, reihenfolge: index }));
@@ -659,9 +460,6 @@ export default function AdminGutscheinVerwaltungPage() {
     }
   };
 
-  const priceTargets = getPriceTargets(gutscheine);
-  const currentPriceList: PriceListReviewItem[] = priceTargets.map((target) => ({ name: target.name, variantName: target.variantName, price: target.preis }));
-
   if (shopsLoading) return <Box sx={{ minHeight: '60vh', display: 'grid', placeItems: 'center' }}><CircularProgress /></Box>;
 
   return (
@@ -676,10 +474,6 @@ export default function AdminGutscheinVerwaltungPage() {
               const shopId = event.target.value;
               setSelectedShopId(shopId);
               setGutscheine([]);
-              setPriceAnalysis(null);
-              setPriceProposals([]);
-              setPriceSyncError('');
-              setPriceSyncSuccess('');
               if (shopId) void loadGutscheine(shopId);
             }}>
               <MenuItem value="">Bitte Shop wählen</MenuItem>
@@ -697,163 +491,6 @@ export default function AdminGutscheinVerwaltungPage() {
                 <Button variant="contained" startIcon={<AddIcon />} onClick={openNewDialog}>Neuen Gutschein hinzufügen</Button>
               </Stack>
             </Stack>
-            <Box component="section" aria-labelledby="price-sync-heading" sx={{ mb: 3, pb: 2.5, borderBottom: '1px solid #e0e5eb' }}>
-              <Typography id="price-sync-heading" component="h3" variant="subtitle1" sx={{ fontWeight: 700, mb: 0.5 }}>Preise abgleichen</Typography>
-              <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-                Website-Link analysieren, PDF hochladen oder den Text einer Preisliste einfügen. Für einen vollständigen Austausch nutze „Dienstleistungsliste ersetzen“.
-              </Typography>
-              <ToggleButtonGroup
-                value={priceInputMode}
-                exclusive
-                size="small"
-                aria-label="Eingabeart für die Preisanalyse"
-                onChange={(_, mode: 'url' | 'text' | 'pdf' | null) => {
-                  if (!mode) return;
-                  setPriceInputMode(mode);
-                  setPriceSyncError('');
-                  setPriceAnalysis(null);
-                  setPriceProposals([]);
-                }}
-                sx={{ mb: 1.5, '& .MuiToggleButton-root': { px: 2, textTransform: 'none' } }}
-              >
-                <ToggleButton value="url">Website-Link</ToggleButton>
-                <ToggleButton value="pdf">PDF hochladen</ToggleButton>
-                <ToggleButton value="text">Text einfügen</ToggleButton>
-              </ToggleButtonGroup>
-              {priceInputMode === 'url' ? (
-                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.25}>
-                  <TextField
-                    label="Link zur Preis- oder Angebotsseite"
-                    type="url"
-                    value={pricePageUrl}
-                    onChange={(event) => setPricePageUrl(event.target.value)}
-                    placeholder="https://beispiel.de/preise"
-                    fullWidth
-                    size="small"
-                    disabled={priceAnalysisLoading || priceApplyLoading}
-                  />
-                  <Button variant="outlined" onClick={() => void analyzePagePrices()} disabled={priceAnalysisLoading || priceApplyLoading || !pricePageUrl.trim()} startIcon={priceAnalysisLoading ? <CircularProgress size={18} /> : undefined} sx={{ flexShrink: 0 }}>
-                    {priceAnalysisLoading ? 'Analysiere …' : 'Preise analysieren'}
-                  </Button>
-                </Stack>
-              ) : priceInputMode === 'pdf' ? (
-                <Stack spacing={1.25}>
-                  <TextField
-                    label="Quellenlink (optional)"
-                    type="url"
-                    value={pricePageUrl}
-                    onChange={(event) => setPricePageUrl(event.target.value)}
-                    placeholder="https://beispiel.de/preisliste.pdf"
-                    fullWidth
-                    size="small"
-                    disabled={priceAnalysisLoading || priceApplyLoading}
-                  />
-                  <Button component="label" variant="outlined" disabled={priceAnalysisLoading || priceApplyLoading} sx={{ alignSelf: { sm: 'flex-start' }, textTransform: 'none' }}>
-                    {priceListPdf ? priceListPdf.name : 'PDF-Datei auswählen'}
-                    <input hidden type="file" accept="application/pdf,.pdf" onChange={(event) => setPriceListPdf(event.target.files?.[0] || null)} />
-                  </Button>
-                  <Typography variant="caption" color="text.secondary">PDF bis {(MAX_PRICE_LIST_PDF_BYTES / (1024 * 1024)).toFixed(0)} MB oder direkt einen öffentlichen PDF-Link verwenden. Textbasierte PDFs werden analysiert; bei Scans bitte den Text einfügen.</Typography>
-                  <Button variant="outlined" onClick={() => void analyzePagePrices()} disabled={priceAnalysisLoading || priceApplyLoading || (!priceListPdf && !pricePageUrl.trim())} startIcon={priceAnalysisLoading ? <CircularProgress size={18} /> : undefined} sx={{ alignSelf: { sm: 'flex-start' } }}>
-                    {priceAnalysisLoading ? 'Analysiere PDF …' : priceListPdf ? 'Ausgewählte PDF analysieren' : 'PDF-Link analysieren'}
-                  </Button>
-                </Stack>
-              ) : (
-                <Stack spacing={1.25}>
-                  <TextField
-                    label="Quellenlink (optional)"
-                    type="url"
-                    value={pricePageUrl}
-                    onChange={(event) => setPricePageUrl(event.target.value)}
-                    placeholder="https://beispiel.de/preisliste.pdf"
-                    fullWidth
-                    size="small"
-                    disabled={priceAnalysisLoading || priceApplyLoading}
-                  />
-                  <TextField
-                    label="Preislistentext"
-                    value={priceListText}
-                    onChange={(event) => setPriceListText(event.target.value)}
-                    placeholder="Kopiere den Text aus der Preisliste hier hinein …"
-                    multiline
-                    minRows={6}
-                    maxRows={16}
-                    fullWidth
-                    disabled={priceAnalysisLoading || priceApplyLoading}
-                    helperText={`${priceListText.length.toLocaleString('de-DE')} / 60.000 Zeichen`}
-                  />
-                  <Button variant="outlined" onClick={() => void analyzePagePrices()} disabled={priceAnalysisLoading || priceApplyLoading || !priceListText.trim()} startIcon={priceAnalysisLoading ? <CircularProgress size={18} /> : undefined} sx={{ alignSelf: { sm: 'flex-start' } }}>
-                    {priceAnalysisLoading ? 'Analysiere Text …' : 'Text analysieren'}
-                  </Button>
-                </Stack>
-              )}
-              <PriceDetailLinks value={priceDetailUrls} onChange={setPriceDetailUrls} disabled={priceAnalysisLoading || priceApplyLoading} />
-              <TextField
-                label="Zusatzanweisungen an die KI (optional)"
-                value={priceInstructions}
-                onChange={(event) => setPriceInstructions(event.target.value.slice(0, 2000))}
-                placeholder="Preise nur aus der Hauptquelle übernehmen; Detailseiten nur für Beschreibungen nutzen."
-                multiline
-                minRows={2}
-                maxRows={5}
-                fullWidth
-                disabled={priceAnalysisLoading || priceApplyLoading}
-                helperText={`${priceInstructions.length.toLocaleString('de-DE')} / 2.000 Zeichen`}
-              />
-              {priceSyncError && <Alert severity="error" sx={{ mt: 1.5 }}>{priceSyncError}</Alert>}
-              {priceSyncSuccess && <Alert severity="success" sx={{ mt: 1.5 }}>{priceSyncSuccess}</Alert>}
-              {priceAnalysis && (
-                <Stack spacing={1.5} sx={{ mt: 2 }}>
-                  <Typography variant="body2" sx={{ fontWeight: 650 }}>
-                    {priceAnalysis.services.length} Preisoption(en) erkannt. Wähle je Zeile den Gutschein aus, dessen Preis geändert werden soll. „Nicht übernehmen“ lässt ihn unverändert.
-                  </Typography>
-                  {priceAnalysis.services.length > 0 && <PriceListReview current={currentPriceList} proposed={priceAnalysis.services} />}
-                  {priceAnalysis.services.length === 0 ? (
-                    <Alert severity="info">Auf den geprüften Seiten wurden keine eindeutig bepreisten Angebote erkannt.</Alert>
-                  ) : (
-                    <Stack spacing={1}>
-                      {priceProposals.map((proposal, index) => {
-                        const target = priceTargets.find((item) => item.key === proposal.zielKey);
-                        return (
-                          <Box key={`${proposal.angebot.sourceUrl}-${index}`} sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'minmax(180px, 1fr) minmax(220px, 1.2fr) auto' }, gap: 1.25, alignItems: 'center', p: 1.25, border: '1px solid #e0e5eb', borderRadius: 1 }}>
-                            <Box sx={{ minWidth: 0 }}>
-                              <Typography variant="body2" sx={{ fontWeight: 650 }}>{proposal.angebot.name}{proposal.angebot.variantName ? ` · ${proposal.angebot.variantName}` : ''}</Typography>
-                              <Typography variant="caption" color="text.secondary">Seitenpreis: {euroFormatter.format(proposal.angebot.price)}</Typography>
-                            </Box>
-                            <TextField
-                              select
-                              size="small"
-                              label="Welcher Gutschein soll diesen Preis erhalten?"
-                              value={proposal.zielKey}
-                              onChange={(event) => setPriceProposals((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, zielKey: event.target.value } : item))}
-                            >
-                              <MenuItem value="">Nicht übernehmen</MenuItem>
-                              {priceTargets.map((item) => <MenuItem key={item.key} value={item.key}>{item.name}{item.variantName ? ` · ${item.variantName}` : ''} · aktuell {euroFormatter.format(item.preis)}</MenuItem>)}
-                            </TextField>
-                            <Typography variant="body2" sx={{ whiteSpace: 'nowrap', fontWeight: 650 }}>
-                              {target ? `${euroFormatter.format(target.preis)} → ${euroFormatter.format(proposal.angebot.price)}` : 'Bitte Gutschein auswählen'}
-                            </Typography>
-                            {proposal.angebot.sourceUrl && (
-                              <Typography component="a" href={proposal.angebot.sourceUrl} target="_blank" rel="noreferrer" variant="caption" color="primary" sx={{ gridColumn: '1 / -1', overflowWrap: 'anywhere' }}>
-                                Quelle: {proposal.angebot.sourceUrl}
-                              </Typography>
-                            )}
-                          </Box>
-                        );
-                      })}
-                    </Stack>
-                  )}
-                  {priceAnalysis.scannedPages.length > 0 && (
-                    <Typography variant="caption" color="text.secondary">
-                      Geprüfte Seiten: {priceAnalysis.scannedPages.map((page) => page.title || page.url).join(' · ')}
-                    </Typography>
-                  )}
-                  <Button variant="contained" onClick={() => void applyPriceProposals()} disabled={priceApplyLoading || !priceProposals.some((proposal) => proposal.zielKey)} startIcon={priceApplyLoading ? <CircularProgress size={18} /> : undefined} sx={{ alignSelf: { sm: 'flex-start' } }}>
-                    {priceApplyLoading ? 'Preise werden gespeichert …' : `Zugeordnete Preise übernehmen (${priceProposals.filter((proposal) => proposal.zielKey).length})`}
-                  </Button>
-                  {priceAnalysis.services.length > 0 && <Button variant="outlined" color="warning" onClick={() => void replaceServiceList()} disabled={priceApplyLoading} sx={{ alignSelf: { sm: 'flex-start' } }}>Dienstleistungsliste ersetzen ({priceAnalysis.services.length})</Button>}
-                </Stack>
-              )}
-            </Box>
             {loading ? <Box sx={{ display: 'grid', placeItems: 'center', py: 4 }}><CircularProgress /></Box> : gutscheine.length ? (
               <Stack spacing={1.5}>
                 {gutscheine.map((gutschein, index) => (
