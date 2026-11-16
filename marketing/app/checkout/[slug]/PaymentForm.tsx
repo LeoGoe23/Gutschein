@@ -446,7 +446,7 @@ export default function PaymentForm({ betrag, onPaymentSuccess, stripeAccountId,
             </Button>
           </Box>
           <Typography variant="caption" color="text.secondary">
-            Rabattcode erhalten? Hier eingeben. Gültig ab 100 € bis 10.12.2026.
+            Rabattcode erhalten? Bitte hier eingeben. Gültig ab 100 € bis 10.12.2026.
           </Typography>
         </Box>
       )}
