@@ -31,10 +31,11 @@ function validateStripeAccountId(stripeAccountId) {
   }
 }
 
-async function getStripeMonthlyFees({ stripe, stripeAccountId, fromMonth, now = new Date() }) {
+async function collectStripeMonthlyFees({ stripe, stripeAccountId, fromMonth, now = new Date() }) {
   validateStripeAccountId(stripeAccountId);
   const { start, end } = getStripeMonthRange(fromMonth, now);
   const feesByMonth = {};
+  const radarFeesByMonth = {};
   let startingAfter;
 
   do {
@@ -49,11 +50,18 @@ async function getStripeMonthlyFees({ stripe, stripeAccountId, fromMonth, now = 
       if (!Number.isFinite(transaction.created)) continue;
       const month = new Date(transaction.created * 1000).toISOString().slice(0, 7);
       const feeDetails = Array.isArray(transaction.fee_details) ? transaction.fee_details : [];
+      // Standalone Stripe charges (e.g. Radar) have no fee field; they are booked as a negative amount.
+      const isStandaloneFee = feeDetails.length === 0 && transaction.type === 'stripe_fee';
       const stripeFee = feeDetails.length
         ? feeDetails.filter((detail) => detail.type === 'stripe_fee').reduce((total, detail) => total + Number(detail.amount || 0), 0)
-        : Number(transaction.fee || 0);
+        : isStandaloneFee
+          ? Math.abs(Number(transaction.amount || 0))
+          : Number(transaction.fee || 0);
 
       feesByMonth[month] = (feesByMonth[month] || 0) + stripeFee;
+      if (isStandaloneFee && /^Radar\b/i.test(transaction.description || '')) {
+        radarFeesByMonth[month] = (radarFeesByMonth[month] || 0) + stripeFee;
+      }
     }
 
     const lastTransaction = page.data?.[page.data.length - 1];
@@ -64,7 +72,16 @@ async function getStripeMonthlyFees({ stripe, stripeAccountId, fromMonth, now = 
     startingAfter = lastTransaction.id;
   } while (true);
 
+  return { feesByMonth, radarFeesByMonth };
+}
+
+async function getStripeMonthlyFees(options) {
+  const { feesByMonth } = await collectStripeMonthlyFees(options);
   return feesByMonth;
+}
+
+async function getStripeMonthlyFeeBreakdown(options) {
+  return collectStripeMonthlyFees(options);
 }
 
 async function getStripeMonthlyApplicationFees({ stripe, stripeAccountId, fromMonth, now = new Date() }) {
@@ -104,4 +121,4 @@ async function getStripeMonthlyApplicationFees({ stripe, stripeAccountId, fromMo
   return feesByMonth;
 }
 
-module.exports = { getStripeMonthlyApplicationFees, getStripeMonthlyFees };
+module.exports = { getStripeMonthlyApplicationFees, getStripeMonthlyFeeBreakdown, getStripeMonthlyFees };

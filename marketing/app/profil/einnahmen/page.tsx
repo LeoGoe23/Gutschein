@@ -294,6 +294,7 @@ export default function EinnahmenPage() {
   const downloadMonthlySettlement = async (month: string) => {
     setDownloadingMonth(month);
     setSettlementError(null);
+    const isOpenMonth = month >= new Date().toISOString().slice(0, 7);
 
     try {
       const token = await auth.currentUser?.getIdToken();
@@ -312,7 +313,7 @@ export default function EinnahmenPage() {
       const url = URL.createObjectURL(await response.blob());
       const link = document.createElement('a');
       link.href = url;
-      link.download = `gutscheinery-abrechnung-${month}.pdf`;
+      link.download = isOpenMonth ? `gutscheinery-vorlaeufig-${month}.pdf` : `gutscheinery-abrechnung-${month}.pdf`;
       document.body.append(link);
       link.click();
       link.remove();
@@ -425,14 +426,14 @@ export default function EinnahmenPage() {
                   {euro.format(item.umsatz)}
                 </Typography>
 
-                <Tooltip title={isOpenMonth ? 'Nach Monatsende verfügbar' : 'Monatsabrechnung als PDF herunterladen'}>
+                <Tooltip title={isOpenMonth ? 'Vorläufige Übersicht des laufenden Monats als PDF' : 'Monatsabrechnung als PDF herunterladen'}>
                   <Box component="span" sx={{ gridColumn: { xs: '1 / -1', md: 'auto' }, display: 'block' }}>
                     <Button
                       variant="contained"
                       disableElevation
                       fullWidth
                       startIcon={downloadingMonth === item.monat ? <CircularProgress size={18} color="inherit" /> : <DownloadIcon />}
-                      disabled={isOpenMonth || stripeFeesLoading || Boolean(stripeFeesError) || downloadingMonth !== null}
+                      disabled={stripeFeesLoading || Boolean(stripeFeesError) || downloadingMonth !== null}
                       onClick={() => void downloadMonthlySettlement(item.monat)}
                       sx={{
                         minWidth: { md: 200 },

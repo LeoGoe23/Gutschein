@@ -1,7 +1,7 @@
 const express = require('express');
 const { getFirebaseAdmin } = require('../lib/firebaseAdmin');
 const { createLiveStripeClient, createStripeClient } = require('../lib/stripeRuntime');
-const { getStripeMonthlyApplicationFees, getStripeMonthlyFees } = require('../lib/stripeMonthlyFees');
+const { getStripeMonthlyApplicationFees, getStripeMonthlyFeeBreakdown, getStripeMonthlyFees } = require('../lib/stripeMonthlyFees');
 const { generateMonthlySettlementPdf, monthPeriod, reserveMonthlyInvoice } = require('../lib/monthlySettlement');
 
 function cents(value) {
@@ -115,9 +115,11 @@ function createStripeFeesRouter({
       const month = typeof req.query.month === 'string' ? req.query.month : '';
       const { start } = monthPeriod(month);
       const now = new Date();
-      if (start.getUTCFullYear() === now.getUTCFullYear() && start.getUTCMonth() === now.getUTCMonth()) {
-        return res.status(409).json({ error: 'Die finale Monatsabrechnung ist nach Monatsende verfügbar.' });
+      const currentMonthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+      if (start > currentMonthStart) {
+        return res.status(409).json({ error: 'Für zukünftige Monate gibt es noch keine Abrechnung.' });
       }
+      const isCurrentMonth = start.getTime() === currentMonthStart.getTime();
 
       const requestedShopUserId = typeof req.query.shopUserId === 'string' ? req.query.shopUserId : '';
       if (requestedShopUserId && requestedShopUserId !== decodedToken.uid && requester?.isAdmin !== true) {
@@ -138,13 +140,13 @@ function createStripeFeesRouter({
       if (!shopSlug || !stripeAccountId) return res.status(409).json({ error: 'Shop oder Stripe-Konto ist nicht vollständig eingerichtet.' });
 
       const statementRef = firestore.collection('shops').doc(shopSlug).collection('abrechnungen').doc(month);
-      let statementSnapshot = await statementRef.get();
-      let statement = statementSnapshot.exists ? statementSnapshot.data() : null;
+      const statementSnapshot = isCurrentMonth ? null : await statementRef.get();
+      let statement = statementSnapshot?.exists ? statementSnapshot.data() : null;
       const stripe = settlementStripeFactory();
 
       if (!statement) {
-        const [feesByMonth, applicationFeesByMonth, stripeAccount] = await Promise.all([
-          getStripeMonthlyFees({ stripe, stripeAccountId, fromMonth: month }),
+        const [{ feesByMonth, radarFeesByMonth }, applicationFeesByMonth, stripeAccount] = await Promise.all([
+          getStripeMonthlyFeeBreakdown({ stripe, stripeAccountId, fromMonth: month }),
           getStripeMonthlyApplicationFees({ stripe, stripeAccountId, fromMonth: month }),
           stripe.accounts.retrieve(stripeAccountId),
         ]);
@@ -155,20 +157,25 @@ function createStripeFeesRouter({
         const statementData = {
           grossSalesCents: cents(monthData.gesamtUmsatz),
           stripeFeesCents: feesByMonth[month] || 0,
+          radarFeesCents: radarFeesByMonth[month] || 0,
           commissionGrossCents: applicationFees.gross,
           commissionRefundedCents: applicationFees.refunded,
           commissionNetCents: applicationFees.net,
           merchantName: company.name || businessProfile.name || shop.Checkout?.Unternehmensname || shop.Unternehmensdaten?.Unternehmensname || shop.name || '',
           merchantAddress: getMerchantAddress(stripeAccount, shop),
         };
-        statement = await reserveMonthlyInvoice({ firestore, shopSlug, month, snapshot: statementData });
+        // The open month is only a preliminary overview: no invoice number is reserved and nothing is stored.
+        statement = isCurrentMonth
+          ? { ...statementData, month, preliminary: true, issuedAt: new Date().toISOString() }
+          : await reserveMonthlyInvoice({ firestore, shopSlug, month, snapshot: statementData });
       }
 
       const pdf = await generateMonthlySettlementPdf({
         ...statement,
       });
+      const fileName = statement.preliminary ? `vorlaeufige-abrechnung-${month}` : statement.invoiceNumber;
       res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader('Content-Disposition', `attachment; filename="${statement.invoiceNumber}.pdf"`);
+      res.setHeader('Content-Disposition', `attachment; filename="${fileName}.pdf"`);
       res.setHeader('Cache-Control', 'private, no-store');
       return res.status(200).send(pdf);
     } catch (error) {

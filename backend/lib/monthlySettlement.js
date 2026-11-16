@@ -100,14 +100,14 @@ function generateMonthlySettlementPdf(statement) {
 
   doc.roundedRect(headerRightX, 44, headerRightWidth, 62, 5).fill(colors.soft);
   doc.font('Helvetica-Bold').fontSize(8).fillColor(colors.muted)
-    .text('RECHNUNGS-NR.', headerRightX + 11, 53, { width: headerRightWidth - 22 });
+    .text(statement.preliminary ? 'STATUS' : 'RECHNUNGS-NR.', headerRightX + 11, 53, { width: headerRightWidth - 22 });
   doc.font('Helvetica-Bold').fontSize(11).fillColor(colors.ink)
-    .text(statement.invoiceNumber, headerRightX + 11, 65, { width: headerRightWidth - 22 });
+    .text(statement.preliminary ? 'VORLÄUFIG' : statement.invoiceNumber, headerRightX + 11, 65, { width: headerRightWidth - 22 });
   doc.font('Helvetica').fontSize(8.5).fillColor(colors.muted)
-    .text(`Ausgestellt am ${formatDate(statement.issuedAt)}`, headerRightX + 11, 84, { width: headerRightWidth - 22 });
+    .text(`${statement.preliminary ? 'Stand' : 'Ausgestellt'} am ${formatDate(statement.issuedAt)}`, headerRightX + 11, 84, { width: headerRightWidth - 22 });
 
   doc.font('Helvetica-Bold').fontSize(19).fillColor(colors.ink)
-    .text('Abrechnung & Rechnung', left, 126, { width });
+    .text(statement.preliminary ? 'Vorläufige Abrechnung' : 'Abrechnung & Rechnung', left, 126, { width });
 
   const metadataY = 158;
   const metadataGap = 12;
@@ -141,19 +141,24 @@ function generateMonthlySettlementPdf(statement) {
     .text(money(statement.grossSalesCents), right - 126, y + 12, { width: 114, align: 'right' });
   y += 58;
 
-  y = drawSectionTitle(y, '1. Rechnung: Gutscheinery Software- & Vermittlungsprovision');
+  y = drawSectionTitle(y, statement.preliminary ? '1. Provision: Gutscheinery Software- & Vermittlungsprovision' : '1. Rechnung: Gutscheinery Software- & Vermittlungsprovision');
   y = drawTableRow(y, 'Plattformprovision Gutscheinery', money(statement.commissionGrossCents), { fill: colors.white });
   if (statement.commissionRefundedCents > 0) {
     y = drawTableRow(y, 'Erstattete Provision', `− ${money(statement.commissionRefundedCents)}`, { color: colors.muted, fill: colors.soft });
   }
-  y = drawTableRow(y, 'Rechnungsbetrag Gutscheinery', money(statement.commissionNetCents), { bold: true, fill: '#eaf2f8', minHeight: 32 });
+  y = drawTableRow(y, statement.preliminary ? 'Provisionsbetrag Gutscheinery (vorläufig)' : 'Rechnungsbetrag Gutscheinery', money(statement.commissionNetCents), { bold: true, fill: '#eaf2f8', minHeight: 32 });
   y += 3;
   doc.font('Helvetica').fontSize(8.5).fillColor(colors.muted)
     .text('Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.', left, y, { width });
   y += 20;
 
   y = drawSectionTitle(y, '2. Information: Zahlungsabwicklungsgebühren (Stripe)');
-  y = drawTableRow(y, 'Transaktionsgebühren Stripe', money(statement.stripeFeesCents), { fill: colors.white });
+  if (typeof statement.radarFeesCents === 'number') {
+    y = drawTableRow(y, 'Transaktionsgebühren Stripe', money(statement.stripeFeesCents - statement.radarFeesCents), { fill: colors.white });
+    y = drawTableRow(y, 'Stripe Radar (Betrugsschutz)', money(statement.radarFeesCents), { fill: colors.soft });
+  } else {
+    y = drawTableRow(y, 'Transaktionsgebühren Stripe', money(statement.stripeFeesCents), { fill: colors.white });
+  }
   y += 3;
   const stripeNote = 'Die offizielle Tax Invoice zu den Stripe-Gebühren finden Sie in Ihrem Stripe-Dashboard.';
   doc.font('Helvetica').fontSize(8.5).fillColor(colors.muted).text(stripeNote, left, y, { width });
@@ -172,6 +177,11 @@ function generateMonthlySettlementPdf(statement) {
   y += 16;
   const closingNote = 'Provision und Stripe-Gebühren wurden mit den Gutscheinverkäufen im Abrechnungszeitraum verrechnet. Eine separate Überweisung ist nicht erforderlich.';
   doc.font('Helvetica').fontSize(8.5).fillColor(colors.muted).text(closingNote, left, y, { width });
+  if (statement.preliminary) {
+    y += doc.heightOfString(closingNote, { width, font: 'Helvetica', fontSize: 8.5 }) + 8;
+    doc.font('Helvetica-Bold').fontSize(8.5).fillColor(colors.muted)
+      .text('Vorläufige Übersicht: Der Abrechnungszeitraum ist noch nicht abgeschlossen. Die finale Monatsabrechnung mit Rechnungsnummer wird nach Monatsende erstellt.', left, y, { width });
+  }
 
   doc.end();
   return completed;

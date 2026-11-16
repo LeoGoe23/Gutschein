@@ -78,7 +78,10 @@ test('downloads an immutable monthly PDF with actual fee data and a stable invoi
     balanceTransactions: {
       async list() {
         return {
-          data: [{ id: 'txn_1', created: Date.UTC(2025, 0, 15) / 1000, fee: 150, fee_details: [{ type: 'stripe_fee', amount: 150 }] }],
+          data: [
+            { id: 'txn_1', created: Date.UTC(2025, 0, 15) / 1000, fee: 150, fee_details: [{ type: 'stripe_fee', amount: 150 }] },
+            { id: 'txn_radar', type: 'stripe_fee', created: Date.UTC(2025, 0, 16) / 1000, amount: -5, fee: 0, fee_details: [], description: 'Radar (2025-01-15): Standard' },
+          ],
           has_more: false,
         };
       },
@@ -116,6 +119,8 @@ test('downloads an immutable monthly PDF with actual fee data and a stable invoi
   assert.ok(textItems.some(item => item.str.includes('244 / 152 / 50130')));
   assert.doesNotMatch(extractedText, /TATSÄCHLICHE STRIPE-AUSZAHLUNGEN/);
   assert.doesNotMatch(extractedText, /Ausgezahlt|Unterwegs|Ausstehend/);
+  assert.match(extractedText, /Stripe Radar \(Betrugsschutz\)/);
+  assert.match(extractedText, /Transaktionsgebühren Stripe/);
   assert.match(extractedText, /Rechnerischer Rest nach Gebühren/);
   const invoiceLabel = textItems.find(item => item.str === 'RECHNUNGS-NR.');
   assert.ok(invoiceLabel);
@@ -134,7 +139,8 @@ test('downloads an immutable monthly PDF with actual fee data and a stable invoi
   const statementRef = 'shops/shop-slug/abrechnungen/2025-01';
   const saved = firestore.documents.get(statementRef);
   assert.equal(saved.grossSalesCents, 10000);
-  assert.equal(saved.stripeFeesCents, 150);
+  assert.equal(saved.stripeFeesCents, 155);
+  assert.equal(saved.radarFeesCents, 5);
   assert.equal(saved.commissionGrossCents, 2500);
   assert.equal(saved.commissionRefundedCents, 500);
   assert.equal(saved.commissionNetCents, 2000);
@@ -145,14 +151,71 @@ test('downloads an immutable monthly PDF with actual fee data and a stable invoi
   assert.equal(firestore.documents.get('system/monthlyInvoiceCounter').nextNumber, 2);
 });
 
-test('does not issue a final invoice for the current open month', async t => {
+test('serves a preliminary PDF for the current open month without reserving an invoice number', async t => {
+  const firestore = createFirestore();
+  const now = new Date();
+  const currentMonth = now.toISOString().slice(0, 7);
+  const createdInCurrentMonth = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1) / 1000;
+  firestore.documents.set('users/shop-user', {
+    slug: 'shop-slug',
+    isAdmin: false,
+    Unternehmensdaten: { Unternehmensname: 'Shop Name' },
+    Checkout: { Unternehmensname: 'Shop Name', StripeAccountId: 'acct_shop123' },
+    Einnahmen: { monatlich: { [currentMonth]: { gesamtUmsatz: 100, anzahlVerkäufe: 1 } } },
+  });
+  const stripe = {
+    balanceTransactions: {
+      async list() {
+        return {
+          data: [{ id: 'txn_1', created: createdInCurrentMonth, fee: 150, fee_details: [{ type: 'stripe_fee', amount: 150 }] }],
+          has_more: false,
+        };
+      },
+    },
+    applicationFees: {
+      async list() {
+        return {
+          data: [{ id: 'fee_1', account: 'acct_shop123', created: createdInCurrentMonth, amount: 2500, amount_refunded: 0, currency: 'eur' }],
+          has_more: false,
+        };
+      },
+    },
+    accounts: {
+      async retrieve() {
+        return { company: { name: 'Shop Name' } };
+      },
+    },
+  };
+  const { server, request } = await startServer({ firestore, stripe });
+  t.after(() => server.close());
+
+  const response = await request(`/fees/settlement.pdf?month=${currentMonth}`);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-disposition'), new RegExp(`vorlaeufige-abrechnung-${currentMonth}\\.pdf`));
+  const pdf = Buffer.from(await response.arrayBuffer());
+  assert.equal(pdf.subarray(0, 4).toString(), '%PDF');
+
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const parsedDocument = await pdfjs.getDocument({ data: new Uint8Array(pdf), useSystemFonts: true }).promise;
+  const page = await parsedDocument.getPage(1);
+  const extractedText = (await page.getTextContent()).items.map(item => item.str).join(' ');
+  assert.match(extractedText, /VORLÄUFIG/);
+  assert.doesNotMatch(extractedText, /RE-\d{4}-\d{2}-\d{4}/);
+  await parsedDocument.destroy();
+
+  assert.equal(firestore.documents.has(`shops/shop-slug/abrechnungen/${currentMonth}`), false);
+  assert.equal(firestore.documents.has('system/monthlyInvoiceCounter'), false);
+});
+
+test('does not create a settlement for a future month', async t => {
   const firestore = createFirestore();
   firestore.documents.set('users/shop-user', { isAdmin: false });
   const { server, request } = await startServer({ firestore, stripe: {} });
   t.after(() => server.close());
 
-  const currentMonth = new Date().toISOString().slice(0, 7);
-  const response = await request(`/fees/settlement.pdf?month=${currentMonth}`);
+  const now = new Date();
+  const nextMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString().slice(0, 7);
+  const response = await request(`/fees/settlement.pdf?month=${nextMonth}`);
   assert.equal(response.status, 409);
-  assert.deepEqual(await response.json(), { error: 'Die finale Monatsabrechnung ist nach Monatsende verfügbar.' });
+  assert.deepEqual(await response.json(), { error: 'Für zukünftige Monate gibt es noch keine Abrechnung.' });
 });

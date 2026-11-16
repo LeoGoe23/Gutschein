@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { getStripeMonthlyApplicationFees, getStripeMonthlyFees } = require('../lib/stripeMonthlyFees');
+const { getStripeMonthlyApplicationFees, getStripeMonthlyFeeBreakdown, getStripeMonthlyFees } = require('../lib/stripeMonthlyFees');
 
 function unixDate(value) {
   return Math.floor(new Date(value).getTime() / 1000);
@@ -45,6 +45,61 @@ test('groups Stripe processing fees by month and paginates within the connected 
   });
   assert.deepEqual(calls[0][1], { stripeAccount: 'acct_connected123' });
   assert.equal(calls[1][0].starting_after, 'txn_feb');
+});
+
+test('includes standalone Stripe fees such as Radar charges in the monthly fee total', async () => {
+  const stripe = {
+    balanceTransactions: {
+      async list() {
+        return {
+          data: [
+            { id: 'txn_charge', type: 'charge', created: unixDate('2025-01-14T12:00:00Z'), fee: 100, fee_details: [{ type: 'stripe_fee', amount: 100 }] },
+            { id: 'txn_radar', type: 'stripe_fee', created: unixDate('2025-01-15T12:00:00Z'), amount: -15, fee: 0, fee_details: [] },
+          ],
+          has_more: false,
+        };
+      },
+    },
+  };
+
+  const fees = await getStripeMonthlyFees({
+    stripe,
+    stripeAccountId: 'acct_connected123',
+    fromMonth: '2025-01',
+    now: new Date('2025-02-10T12:00:00Z'),
+  });
+
+  assert.deepEqual(fees, { '2025-01': 115 });
+});
+
+test('separates Radar fees from other Stripe fees in the breakdown', async () => {
+  const stripe = {
+    balanceTransactions: {
+      async list() {
+        return {
+          data: [
+            { id: 'txn_charge', type: 'charge', created: unixDate('2025-01-14T12:00:00Z'), fee: 100, fee_details: [{ type: 'stripe_fee', amount: 100 }] },
+            { id: 'txn_radar_1', type: 'stripe_fee', created: unixDate('2025-01-15T12:00:00Z'), amount: -5, fee: 0, fee_details: [], description: 'Radar (2025-01-14): Standard' },
+            { id: 'txn_radar_2', type: 'stripe_fee', created: unixDate('2025-02-01T12:00:00Z'), amount: -10, fee: 0, fee_details: [], description: 'Radar (2025-01-31): Standard' },
+            { id: 'txn_other_fee', type: 'stripe_fee', created: unixDate('2025-01-16T12:00:00Z'), amount: -7, fee: 0, fee_details: [], description: 'Monatliche Gebühr' },
+          ],
+          has_more: false,
+        };
+      },
+    },
+  };
+
+  const breakdown = await getStripeMonthlyFeeBreakdown({
+    stripe,
+    stripeAccountId: 'acct_connected123',
+    fromMonth: '2025-01',
+    now: new Date('2025-02-10T12:00:00Z'),
+  });
+
+  assert.deepEqual(breakdown, {
+    feesByMonth: { '2025-01': 112, '2025-02': 10 },
+    radarFeesByMonth: { '2025-01': 5, '2025-02': 10 },
+  });
 });
 
 test('rejects invalid or excessively old month ranges before calling Stripe', async () => {
