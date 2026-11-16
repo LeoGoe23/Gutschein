@@ -12,6 +12,9 @@ async function verifyPaymentIntent({
   voucherKind,
   voucherTitle,
   extraSlug,
+  voucherAmountInCents,
+  discountCode = '',
+  discountAmountInCents = 0,
 }) {
   if (typeof paymentIntentId !== 'string' || !/^pi_[A-Za-z0-9]+$/.test(paymentIntentId)) {
     throw verificationError('Eine gültige Stripe-Zahlungs-ID ist erforderlich.', 400);
@@ -35,6 +38,12 @@ async function verifyPaymentIntent({
   }
   if ((metadata.extraSlug || '') !== (extraSlug || '')) {
     throw verificationError('Die Stripe-Zahlung gehört nicht zu diesem Angebot.', 400);
+  }
+  if (voucherAmountInCents !== undefined
+    && (metadata.voucherAmountInCents !== String(voucherAmountInCents)
+      || (metadata.discountCode || '') !== discountCode
+      || metadata.discountAmountInCents !== String(discountAmountInCents))) {
+    throw verificationError('Gutscheinwert oder Rabatt der Stripe-Zahlung stimmen nicht überein.', 400);
   }
 
   return paymentIntent;

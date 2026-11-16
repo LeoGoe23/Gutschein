@@ -3,6 +3,7 @@ const express = require("express");
 const { createStripeClient, getStripeConfig } = require('../lib/stripeRuntime');
 const { getFirebaseAdmin } = require('../lib/firebaseAdmin');
 const { resolveCheckoutPurchase } = require('../lib/resolveCheckoutPurchase');
+const { resolveCheckoutDiscount } = require('../lib/resolveCheckoutDiscount');
 const { fulfillPaidVoucher } = require('../lib/fulfillPaidVoucher');
 
 const router = express.Router();
@@ -51,7 +52,7 @@ router.post('/complete-payment', async (req, res) => {
 });
 
 router.post('/create-payment-intent', async (req, res) => {
-  const { amount, stripeAccountId: requestedStripeAccountId, slug, purchaseType, voucherTitle, extraSlug } = req.body || {};
+  const { amount, stripeAccountId: requestedStripeAccountId, slug, purchaseType, voucherTitle, extraSlug, discountCode } = req.body || {};
 
   const amountInCents = Math.round(Number(amount));
   if (!Number.isFinite(amountInCents) || amountInCents <= 0) {
@@ -82,13 +83,25 @@ router.post('/create-payment-intent', async (req, res) => {
       return res.status(error.statusCode || 400).json({ error: error.message });
     }
 
+    let discount;
+    try {
+      discount = resolveCheckoutDiscount({
+        code: discountCode,
+        slug,
+        purchaseType: purchase.purchaseType,
+        amountInCents: purchase.amountInCents,
+      });
+    } catch (error) {
+      return res.status(error.statusCode || 400).json({ error: error.message });
+    }
+
     if (requestedStripeAccountId && requestedStripeAccountId !== purchase.stripeAccountId) {
       return res.status(400).json({ error: 'Das Stripe-Konto stimmt nicht mit dem Shop überein.' });
     }
 
     const stripeInstance = stripe;
     const provisionRate = purchase.provision;
-    const provisionAmount = Math.round(amountInCents * provisionRate);
+    const provisionAmount = Math.round(discount.paymentAmountInCents * provisionRate);
     const stripeAccountId = purchase.stripeAccountId;
 
     let paymentMethodTypes = ['card'];
@@ -111,7 +124,7 @@ router.post('/create-payment-intent', async (req, res) => {
     }
 
     const paymentIntentConfig = {
-      amount: amountInCents,
+      amount: discount.paymentAmountInCents,
       currency: 'eur',
       payment_method_types: paymentMethodTypes,
       metadata: {
@@ -121,7 +134,10 @@ router.post('/create-payment-intent', async (req, res) => {
         voucherTitle: purchase.voucherTitle,
         extraSlug: purchase.extraSlug,
         provisionAmount: String(provisionAmount),
-        originalAmount: String(amountInCents / 100)
+        originalAmount: String(purchase.amountInCents / 100),
+        voucherAmountInCents: String(purchase.amountInCents),
+        discountCode: discount.code,
+        discountAmountInCents: String(discount.discountAmountInCents),
       }
     };
 
@@ -136,14 +152,18 @@ router.post('/create-payment-intent', async (req, res) => {
 
       return res.json({
         clientSecret: paymentIntent.client_secret,
-        testMode: stripeConfig.testMode
+        testMode: stripeConfig.testMode,
+        amountInCents: discount.paymentAmountInCents,
+        discountAmountInCents: discount.discountAmountInCents,
       });
     }
 
     const paymentIntent = await stripeInstance.paymentIntents.create(paymentIntentConfig);
     return res.json({
       clientSecret: paymentIntent.client_secret,
-      testMode: stripeConfig.testMode
+      testMode: stripeConfig.testMode,
+      amountInCents: discount.paymentAmountInCents,
+      discountAmountInCents: discount.discountAmountInCents,
     });
   } catch (err) {
     console.error('Stripe Payment Intent Fehler:', err);

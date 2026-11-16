@@ -105,10 +105,17 @@ type Props = {
   voucherTitle: string;
   extraSlug?: string;
   returnUrl?: string;
+  allowDiscountCode?: boolean;
 };
 
-export default function PaymentForm({ betrag, onPaymentSuccess, stripeAccountId, provision, slug, purchaseType, voucherTitle, extraSlug, returnUrl: returnUrlOverride }: Props) {
+const euroFormatter = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' });
+
+export default function PaymentForm({ betrag, onPaymentSuccess, stripeAccountId, provision, slug, purchaseType, voucherTitle, extraSlug, returnUrl: returnUrlOverride, allowDiscountCode = false }: Props) {
   const [customerEmail, setCustomerEmail] = useState('');
+  const [discountCode, setDiscountCode] = useState('');
+  const [appliedDiscountCode, setAppliedDiscountCode] = useState('');
+  const [paymentAmountInCents, setPaymentAmountInCents] = useState<number | null>(null);
+  const [discountAmountInCents, setDiscountAmountInCents] = useState(0);
   const [isTestMode, setIsTestMode] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [stripe, setStripe] = useState<StripeInstance | null>(null);
@@ -120,6 +127,10 @@ export default function PaymentForm({ betrag, onPaymentSuccess, stripeAccountId,
 
   const isEmailMissing = customerEmail.trim() === '';
   const isPaymentMethodMissing = paymentElementReady && !paymentDetailsComplete;
+  const expectedAmountInCents = typeof betrag === 'number' && Number.isFinite(betrag) && betrag > 0
+    ? Math.round(betrag * 100)
+    : null;
+  const displayedPaymentAmountInCents = paymentAmountInCents ?? expectedAmountInCents;
   const showCheckoutHint = isEmailMissing || isPaymentMethodMissing;
   const checkoutHintText = isEmailMissing && isPaymentMethodMissing
     ? 'Bitte Mail eingeben und Zahlungsmethode ausfüllen, um fortzufahren.'
@@ -209,6 +220,7 @@ export default function PaymentForm({ betrag, onPaymentSuccess, stripeAccountId,
 
     const createPaymentIntent = async () => {
       try {
+        setError('');
         if (betrag <= 0) {
           void recordFailedAttempt({ phase: 'create_payment_intent', reason: 'invalid_amount', slug, amount: betrag, customerEmail: null, stripeAccountId: stripeAccountId || null, apiUrl: API_BASE, isTestMode, details: { amount: betrag } });
           setError('Ungültiger Betrag');
@@ -221,6 +233,7 @@ export default function PaymentForm({ betrag, onPaymentSuccess, stripeAccountId,
           slug,
           purchaseType,
           voucherTitle,
+          ...(appliedDiscountCode ? { discountCode: appliedDiscountCode } : {}),
           ...(extraSlug ? { extraSlug } : {}),
         };
         if (stripeAccountId) requestData.stripeAccountId = stripeAccountId;
@@ -239,7 +252,7 @@ export default function PaymentForm({ betrag, onPaymentSuccess, stripeAccountId,
             code: data?.code,
             type: data?.type,
           } });
-          setError('Zahlung momentan nicht verfügbar. Bitte in wenigen Minuten erneut versuchen.');
+          setError(data?.error || 'Zahlung momentan nicht verfügbar. Bitte in wenigen Minuten erneut versuchen.');
           return;
         }
         if (!data.clientSecret) {
@@ -248,7 +261,26 @@ export default function PaymentForm({ betrag, onPaymentSuccess, stripeAccountId,
           return;
         }
 
+        const responseAmountInCents = Number(data.amountInCents);
+        const responseDiscountAmountInCents = Number(data.discountAmountInCents);
+        if (appliedDiscountCode && (
+          !Number.isSafeInteger(responseAmountInCents)
+          || !Number.isSafeInteger(responseDiscountAmountInCents)
+          || responseAmountInCents <= 0
+          || responseDiscountAmountInCents < 0
+          || responseAmountInCents + responseDiscountAmountInCents !== amountInCents
+        )) {
+          setError('Der Rabatt konnte nicht bestätigt werden. Bitte versuchen Sie es später erneut.');
+          return;
+        }
+
         setClientSecret(data.clientSecret);
+        setPaymentAmountInCents(Number.isSafeInteger(responseAmountInCents) && responseAmountInCents > 0
+          ? responseAmountInCents
+          : amountInCents);
+        setDiscountAmountInCents(Number.isSafeInteger(responseDiscountAmountInCents) && responseDiscountAmountInCents > 0
+          ? responseDiscountAmountInCents
+          : 0);
         const elementsInstance = stripe.elements({
           clientSecret: data.clientSecret,
           appearance: {
@@ -267,7 +299,16 @@ export default function PaymentForm({ betrag, onPaymentSuccess, stripeAccountId,
 
     void createPaymentIntent();
     return () => { cancelled = true; };
-  }, [stripe, betrag, stripeAccountId, isTestMode, provision, slug, purchaseType, voucherTitle, extraSlug]);
+  }, [stripe, betrag, stripeAccountId, isTestMode, provision, slug, purchaseType, voucherTitle, extraSlug, appliedDiscountCode]);
+
+  const applyDiscountCode = () => {
+    setError('');
+    setClientSecret('');
+    setElements(null);
+    setPaymentAmountInCents(null);
+    setDiscountAmountInCents(0);
+    setAppliedDiscountCode(discountCode.trim());
+  };
 
   useEffect(() => {
     if (!elements || !clientSecret) return;
@@ -384,15 +425,55 @@ export default function PaymentForm({ betrag, onPaymentSuccess, stripeAccountId,
       <Script src="https://js.stripe.com/v3/" strategy="afterInteractive" />
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
       {!stripe && <Alert severity="info" sx={{ mb: 2 }}><Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}><CircularProgress size={20} />Lade Stripe...</Box></Alert>}
+      {allowDiscountCode && (
+        <Box sx={{ mb: 3 }}>
+          <Box sx={{ display: 'flex', gap: 1, alignItems: 'flex-start' }}>
+            <TextField
+              label="Rabattcode"
+              value={discountCode}
+              onChange={(event) => setDiscountCode(event.target.value)}
+              fullWidth
+              autoComplete="off"
+              slotProps={{ htmlInput: { 'aria-label': 'Rabattcode' } }}
+            />
+            <Button
+              variant="outlined"
+              onClick={applyDiscountCode}
+              disabled={!stripe || isProcessing || discountCode.trim() === appliedDiscountCode}
+              sx={{ minHeight: 56, whiteSpace: 'nowrap' }}
+            >
+              Anwenden
+            </Button>
+          </Box>
+          <Typography variant="caption" color="text.secondary">
+            Rabattcode erhalten? Hier eingeben. Gültig ab 100 € bis 10.12.2026.
+          </Typography>
+        </Box>
+      )}
       {isTestMode && (
         <Alert severity="warning" sx={{ mb: 2, bgcolor: '#fff3e0', borderColor: '#ff9800', '& .MuiAlert-icon': { color: '#ff9800' } }}>
           <strong>TEST-MODUS</strong>: Verwenden Sie Testkarte <code>4242 4242 4242 4242</code>
         </Alert>
       )}
       <TextField label="E-Mail-Adresse" type="email" value={customerEmail} onChange={(event) => setCustomerEmail(event.target.value)} required fullWidth sx={{ mb: 3 }} />
+      {clientSecret && discountAmountInCents > 0 && (
+        <Box sx={{ mb: 2, p: 2, bgcolor: '#f8f9fb', borderRadius: 2 }} aria-live="polite">
+          <Typography variant="body2">Gutscheinwert: {euroFormatter.format(betrag || 0)}</Typography>
+          <Typography variant="body2" color="success.main">
+            Rabatt {appliedDiscountCode}: −{euroFormatter.format(discountAmountInCents / 100)}
+          </Typography>
+          <Typography sx={{ mt: 0.5, fontWeight: 700 }}>
+            Zahlbetrag: {euroFormatter.format((paymentAmountInCents ?? 0) / 100)}
+          </Typography>
+        </Box>
+      )}
       {clientSecret && <Box sx={{ mb: 3 }}><Typography variant="h6" sx={{ mb: 2 }}>Zahlungsmethode wählen</Typography><Box id="payment-element" sx={{ p: 2, border: '1px solid #e0e0e0', borderRadius: 2, bgcolor: '#fafafa', minHeight: 200 }} /></Box>}
       <Button variant="contained" size="large" onClick={() => void handlePayment()} disabled={isProcessing || !clientSecret || isEmailMissing || isPaymentMethodMissing || Boolean(error) || !paymentElementReady} sx={{ borderRadius: 2, px: 4, py: 1.5, bgcolor: isTestMode ? '#ff9800' : '#1976d2', color: '#fff', fontWeight: 600, textTransform: 'none', boxShadow: 3, '&:hover': { bgcolor: isTestMode ? '#f57c00' : '#1565c0', boxShadow: 4 }, '&:disabled': { bgcolor: '#ccc', color: '#666' }, mt: 2, width: '100%' }}>
-        {isProcessing ? <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}><CircularProgress size={20} color="inherit" />Zahlung wird verarbeitet...</Box> : `${isTestMode ? '🧪 Test-Zahlung durchführen' : '💳 Zahlung abschließen'}${betrag ? ` (${betrag}€)` : ''}`}
+        {isProcessing
+          ? <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}><CircularProgress size={20} color="inherit" />Zahlung wird verarbeitet...</Box>
+          : appliedDiscountCode && !clientSecret && !error
+            ? 'Rabatt wird geprüft …'
+            : `${isTestMode ? '🧪 Test-Zahlung durchführen' : '💳 Zahlung abschließen'}${displayedPaymentAmountInCents !== null ? ` (${euroFormatter.format(displayedPaymentAmountInCents / 100)})` : ''}`}
       </Button>
       {showCheckoutHint && <Alert severity="warning" sx={{ mt: 1.25, py: 0.25, borderRadius: 2, border: '1px solid #f6c453', background: 'linear-gradient(180deg, #fff8e1 0%, #fff3cd 100%)', color: '#8a5a00', '& .MuiAlert-message': { width: '100%', textAlign: 'center', fontWeight: 600 } }}>{checkoutHintText}</Alert>}
       {isTestMode && <Typography variant="caption" sx={{ display: 'block', mt: 1, color: '#ff9800', fontWeight: 600, textAlign: 'center' }}>Dies ist eine Test-Transaktion - kein echtes Geld wird abgebucht</Typography>}

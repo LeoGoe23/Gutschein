@@ -82,6 +82,35 @@ test('rejects mismatched amount, currency, shop, title, and offer', async () => 
   }
 });
 
+test('verifies a discounted payment against its full voucher value and discount metadata', async () => {
+  const expectedDiscounted = {
+    ...expected,
+    amountInCents: 9000,
+    voucherAmountInCents: 10000,
+    discountCode: 'EARLYBIRD',
+    discountAmountInCents: 1000,
+  };
+  const metadata = {
+    ...succeededIntent().metadata,
+    voucherAmountInCents: '10000',
+    discountCode: 'EARLYBIRD',
+    discountAmountInCents: '1000',
+  };
+  const stripe = createStripe(succeededIntent({
+    amount: 9000,
+    amount_received: 9000,
+    metadata,
+  }));
+  await verifyPaymentIntent({ ...expectedDiscounted, stripe });
+
+  const mismatched = createStripe(succeededIntent({
+    amount: 9000,
+    amount_received: 9000,
+    metadata: { ...metadata, discountAmountInCents: '999' },
+  }));
+  await assert.rejects(verifyPaymentIntent({ ...expectedDiscounted, stripe: mismatched }), { statusCode: 400 });
+});
+
 test('rejects malformed payment IDs without contacting Stripe', async () => {
   const stripe = createStripe(succeededIntent());
   await assert.rejects(verifyPaymentIntent({ ...expected, stripe, paymentIntentId: 'payment_fake' }), { statusCode: 400 });

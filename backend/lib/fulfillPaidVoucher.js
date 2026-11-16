@@ -2,6 +2,7 @@ const { createHash, randomUUID } = require('node:crypto');
 const { getFirebaseAdmin } = require('./firebaseAdmin');
 const { createStripeClient } = require('./stripeRuntime');
 const { resolveCheckoutPurchase } = require('./resolveCheckoutPurchase');
+const { resolveCheckoutDiscount } = require('./resolveCheckoutDiscount');
 const { verifyPaymentIntent } = require('./verifyPaymentIntent');
 const { generateVoucherPdf } = require('./generateVoucherPdf');
 const { uploadVoucherPdf } = require('./voucherPdfStorage');
@@ -72,6 +73,9 @@ async function claimPayment(firestore, paymentIntentId, purchase, shop, shopId, 
       downloadToken,
       downloadURL: `https://firebasestorage.googleapis.com/v0/b/${bucketName}/o/${encodeURIComponent(objectPath)}?alt=media&token=${downloadToken}`,
       amount: purchase.amountInCents / 100,
+      paidAmount: (purchase.paymentAmountInCents ?? purchase.amountInCents) / 100,
+      discountAmount: (purchase.discountAmountInCents || 0) / 100,
+      ...(purchase.discountCode && { discountCode: purchase.discountCode }),
       empfaengerEmail: recipientEmail,
       shopId,
       slug: shop.slug,
@@ -98,6 +102,7 @@ async function claimPayment(firestore, paymentIntentId, purchase, shop, shopId, 
 async function recordVoucherAndSales(firestore, paymentRef, reservation) {
   const increment = getFirebaseAdmin().firestore.FieldValue.increment;
   const amount = reservation.amount;
+  const paidAmount = reservation.paidAmount ?? amount;
   const voucherRef = firestore.collection('gutscheinRegister').doc(documentId(reservation.voucherCode));
   const linkRef = firestore.collection('gutscheinLinks').doc(reservation.linkId);
   const saleRef = firestore.collection('shops').doc(reservation.slug)
@@ -146,6 +151,8 @@ async function recordVoucherAndSales(firestore, paymentRef, reservation) {
       transaction.create(saleRef, {
         gutscheinCode: reservation.voucherCode,
         betrag: amount,
+        bezahlt: paidAmount,
+        ...(reservation.discountCode && { rabattcode: reservation.discountCode, rabatt: reservation.discountAmount }),
         kaufdatum: reservation.createdAt,
         empfaengerEmail: reservation.empfaengerEmail,
         provision: reservation.provision,
@@ -155,9 +162,9 @@ async function recordVoucherAndSales(firestore, paymentRef, reservation) {
         ...(service && { dienstleistung: service }),
       });
       transaction.update(shopRef, {
-        'Einnahmen.gesamtUmsatz': increment(amount),
+        'Einnahmen.gesamtUmsatz': increment(paidAmount),
         'Einnahmen.anzahlVerkäufe': increment(1),
-        [`Einnahmen.monatlich.${reservation.month}.gesamtUmsatz`]: increment(amount),
+        [`Einnahmen.monatlich.${reservation.month}.gesamtUmsatz`]: increment(paidAmount),
         [`Einnahmen.monatlich.${reservation.month}.anzahlVerkäufe`]: increment(1),
       });
 
@@ -170,12 +177,12 @@ async function recordVoucherAndSales(firestore, paymentRef, reservation) {
       };
       const previous = globalSnap.exists ? globalSnap.data().letzteDreiGutscheine || [] : [];
       transaction.set(globalRef, {
-        gesamtUmsatz: increment(amount),
+        gesamtUmsatz: increment(paidAmount),
         gesamtGutscheine: increment(1),
         letzteDreiGutscheine: [lastVoucher, ...previous].slice(0, 3),
       }, { merge: true });
-      transaction.set(monthRef, { monatsUmsatz: increment(amount), monatsGutscheine: increment(1) }, { merge: true });
-      transaction.set(dayRef, { tagesUmsatz: increment(amount), tagesGutscheine: increment(1) }, { merge: true });
+      transaction.set(monthRef, { monatsUmsatz: increment(paidAmount), monatsGutscheine: increment(1) }, { merge: true });
+      transaction.set(dayRef, { tagesUmsatz: increment(paidAmount), tagesGutscheine: increment(1) }, { merge: true });
     }
 
     transaction.update(paymentRef, { status: 'pending_email', linkId: reservation.linkId, downloadURL: reservation.downloadURL });
@@ -217,11 +224,29 @@ async function fulfillPaidVoucher(paymentIntentId, eventAccountId = '', expected
   if (shopData.isDemo === true) return { status: 'ignored', reason: 'demo_shop' };
 
   const purchase = resolveCheckoutPurchase(shopData, {
-    amountInCents: eventIntent.amount,
+    amountInCents: metadata.voucherAmountInCents === undefined
+      ? eventIntent.amount
+      : Number(metadata.voucherAmountInCents),
     purchaseType: metadata.purchaseType,
     voucherTitle: metadata.voucherTitle,
     extraSlug: metadata.extraSlug || '',
   });
+  const voucherAmountInCents = purchase.amountInCents;
+  const discount = resolveCheckoutDiscount({
+    code: metadata.discountCode || '',
+    slug: metadata.slug,
+    purchaseType: purchase.purchaseType,
+    amountInCents: voucherAmountInCents,
+    now: eventIntent.created ? new Date(eventIntent.created * 1000) : new Date(0),
+  });
+  if (eventIntent.amount !== discount.paymentAmountInCents
+    || (metadata.voucherAmountInCents !== undefined && metadata.voucherAmountInCents !== String(voucherAmountInCents))
+    || (metadata.discountAmountInCents !== undefined && metadata.discountAmountInCents !== String(discount.discountAmountInCents))) {
+    throw fulfillmentError('Gutscheinwert, Rabatt oder Zahlbetrag stimmen nicht überein.', 400);
+  }
+  purchase.paymentAmountInCents = discount.paymentAmountInCents;
+  purchase.discountAmountInCents = discount.discountAmountInCents;
+  purchase.discountCode = discount.code;
   if (eventAccountId && eventAccountId !== purchase.stripeAccountId) {
     throw fulfillmentError('Stripe-Connect-Konto stimmt nicht mit dem Shop überein.', 400);
   }
@@ -229,13 +254,18 @@ async function fulfillPaidVoucher(paymentIntentId, eventAccountId = '', expected
   const paymentIntent = await verifyPaymentIntent({
     stripe,
     paymentIntentId,
-    amountInCents: purchase.amountInCents,
+    amountInCents: purchase.paymentAmountInCents,
     slug: metadata.slug,
     stripeAccountId: purchase.stripeAccountId,
     purchaseType: purchase.purchaseType,
     voucherKind: purchase.voucherKind,
     voucherTitle: purchase.voucherTitle,
     extraSlug: purchase.extraSlug,
+    ...(metadata.voucherAmountInCents !== undefined && {
+      voucherAmountInCents,
+      discountCode: discount.code,
+      discountAmountInCents: discount.discountAmountInCents,
+    }),
   });
   const recipientEmail = paymentIntent.receipt_email;
   if (!recipientEmail) throw fulfillmentError('Stripe-PaymentIntent enthält keine Empfängeradresse.', 400);
@@ -260,9 +290,12 @@ async function fulfillPaidVoucher(paymentIntentId, eventAccountId = '', expected
     const records = await recordVoucherAndSales(firestore, paymentRef, reservation);
     if (records.alreadySent) return { status: 'sent', voucherCode: reservation.voucherCode, downloadURL: reservation.downloadURL };
 
-    const description = reservation.voucherKind === 'service'
+    const voucherDescription = reservation.voucherKind === 'service'
       ? `Ihr Gutschein für: ${reservation.voucherTitle}`
       : `Ihr Wertgutschein über ${reservation.amount} €`;
+    const description = reservation.discountCode
+      ? `${voucherDescription}\nRabattcode ${reservation.discountCode}: ${reservation.discountAmount.toFixed(2)} € Rabatt\nBezahlt: ${reservation.paidAmount.toFixed(2)} €`
+      : voucherDescription;
     await transporter.sendMail({
       from: process.env.EMAIL_USER,
       to: recipientEmail,
@@ -285,7 +318,8 @@ async function fulfillPaidVoucher(paymentIntentId, eventAccountId = '', expected
               <p>Sie haben soeben einen Gutschein verkauft!</p>
               <div style="background: #f5f5f5; padding: 15px; border-radius: 5px; margin: 20px 0;">
                 <p><strong>Gutschein-Code:</strong> ${reservation.voucherCode}</p>
-                <p><strong>Betrag:</strong> ${reservation.amount} €</p>
+                <p><strong>Gutscheinwert:</strong> ${reservation.amount} €</p>
+                <p><strong>Bezahlt:</strong> ${reservation.paidAmount} €</p>
                 <p><strong>Empfänger:</strong> ${recipientEmail}</p>
               </div>
               <p>Viele Grüße,<br>Ihr Gutschein-System</p>

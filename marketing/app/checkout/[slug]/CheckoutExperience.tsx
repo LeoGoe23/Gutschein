@@ -227,7 +227,7 @@ export default function CheckoutExperience({ slug, search }: Props) {
             price: matchingVariant.preis,
             varianteName: matchingVariant.name,
           };
-          prefilledAmount = Number(matchingVariant.preis);
+          prefilledAmount = parseEuroAmount(matchingVariant.preis);
           hasPrefillSelection = true;
           break;
         }
@@ -238,7 +238,7 @@ export default function CheckoutExperience({ slug, search }: Props) {
             longDesc: service.longDesc,
             price: service.price || '',
           };
-          prefilledAmount = Number(service.price);
+          prefilledAmount = parseEuroAmount(service.price);
           hasPrefillSelection = true;
           break;
         }
@@ -306,7 +306,7 @@ export default function CheckoutExperience({ slug, search }: Props) {
         : 'Ihr Gutschein kann direkt nach dem Kauf per E-Mail versendet oder ausgedruckt werden.';
 
   const continueToPayment = () => {
-    if (!betrag) {
+    if (!betrag || !Number.isFinite(betrag) || betrag <= 0) {
       window.alert('Bitte wählen Sie einen Betrag oder eine Dienstleistung aus.');
       return;
     }
@@ -321,12 +321,12 @@ export default function CheckoutExperience({ slug, search }: Props) {
 
   const selectService = (service: Dienstleistung) => {
     const price = service.price || '';
-    setBetrag(Number(price));
+    setBetrag(parseEuroAmount(price));
     setSelectedDienstleistung({ shortDesc: service.shortDesc, longDesc: service.longDesc, price });
   };
 
   const selectVariant = (service: Dienstleistung, variant: NonNullable<Dienstleistung['varianten']>[number]) => {
-    setBetrag(Number(variant.preis));
+    setBetrag(parseEuroAmount(variant.preis));
     setSelectedDienstleistung({
       shortDesc: `${service.shortDesc} - ${variant.name}`,
       longDesc: checkoutInfoText(service, variant) || service.longDesc,
@@ -351,7 +351,7 @@ export default function CheckoutExperience({ slug, search }: Props) {
         };
 
     setGutscheinType('dienstleistung');
-    setBetrag(Number(selected.price));
+    setBetrag(parseEuroAmount(selected.price));
     setSelectedDienstleistung(selected);
     localStorage.setItem('selectedDienstleistung', JSON.stringify(selected));
     setInfoDialog(null);
@@ -445,7 +445,7 @@ export default function CheckoutExperience({ slug, search }: Props) {
                 setGutscheinType(nextType);
                 setBetrag(nextType === 'wert'
                   ? wertBetrag
-                  : selectedDienstleistung ? Number(selectedDienstleistung.price) : null);
+                  : selectedDienstleistung ? parseEuroAmount(selectedDienstleistung.price) : null);
               }} sx={{ mb: 2, p: 0.5, gap: 0.5, bgcolor: '#f1f4f7', border: '1px solid #dce2e8', borderRadius: 1.5, '& .MuiToggleButtonGroup-grouped': { m: 0, border: '1px solid transparent !important', borderRadius: '8px !important' }, '& .MuiToggleButton-root': { minWidth: { xs: 142, sm: 164 }, minHeight: 48, px: 2, py: 1, textTransform: 'none', fontWeight: 650, fontSize: '1rem', color: '#59636e', '&.Mui-selected': { bgcolor: '#fff', color: '#145da0', boxShadow: '0 1px 4px rgba(27, 54, 77, 0.16)' }, '&.Mui-selected:hover': { bgcolor: '#fff' } } }}>
                 <ToggleButton value="wert">Wertgutschein</ToggleButton>
                 <ToggleButton value="dienstleistung">Dienstleistung</ToggleButton>
@@ -512,7 +512,7 @@ export default function CheckoutExperience({ slug, search }: Props) {
 
               {!hasWertGutschein && !hasDienstleistungGutschein && <Typography variant="body2" color="text.secondary">Es sind aktuell keine Gutscheine verfügbar.</Typography>}
               <Box sx={{ mt: 3, display: 'flex', justifyContent: { xs: 'center', md: 'flex-start' } }}>
-                <Button variant="contained" size="large" onClick={continueToPayment} disabled={(gutscheinType === 'wert' && (!betrag || betrag <= 0)) || (gutscheinType === 'dienstleistung' && !selectedDienstleistung)} sx={{ borderRadius: 2, px: 4, py: 1.5, fontWeight: 600, boxShadow: 2, textTransform: 'none', bgcolor: '#1976d2', '&:hover': { bgcolor: '#1565c0' } }}>
+                <Button variant="contained" size="large" onClick={continueToPayment} disabled={!betrag || !Number.isFinite(betrag) || betrag <= 0 || (gutscheinType === 'dienstleistung' && !selectedDienstleistung)} sx={{ borderRadius: 2, px: 4, py: 1.5, fontWeight: 600, boxShadow: 2, textTransform: 'none', bgcolor: '#1976d2', '&:hover': { bgcolor: '#1565c0' } }}>
                   {checkoutData.isDemo ? 'Demo-Zahlung fortsetzen' : 'Jetzt zahlen'}
                 </Button>
               </Box>
@@ -524,7 +524,7 @@ export default function CheckoutExperience({ slug, search }: Props) {
                   <Box sx={{ mb: 2, p: 2, border: '1px solid #e0e0e0', borderRadius: 2, bgcolor: '#f8f9fb' }}>
                     <Typography variant="body2" sx={{ color: 'grey.700', mb: 0.5 }}>Ausgewählter Gutschein</Typography>
                     <Typography variant="h6" sx={{ fontWeight: 700, color: 'grey.900' }}>{selectedLabel || 'Wertgutschein'}</Typography>
-                    <Typography sx={{ fontWeight: 600, color: '#1976d2' }}>{betrag ? `${betrag}€` : '-'}</Typography>
+                    <Typography sx={{ fontWeight: 600, color: '#1976d2' }}>{betrag ? `Gutscheinwert: ${betrag}€` : '-'}</Typography>
                   </Box>
                   <PaymentForm
                     betrag={betrag}
@@ -534,6 +534,7 @@ export default function CheckoutExperience({ slug, search }: Props) {
                     slug={checkoutData.slug}
                     purchaseType={activeDienstleistung ? 'service' : 'custom'}
                     voucherTitle={activeDienstleistung?.shortDesc || 'Freier Betrag'}
+                    allowDiscountCode={checkoutData.slug === 'VIQ3KQ'}
                   />
                 </>
               )}
