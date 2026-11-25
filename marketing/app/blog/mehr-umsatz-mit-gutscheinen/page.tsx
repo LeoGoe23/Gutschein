@@ -130,6 +130,10 @@ export default function MoreVoucherRevenueArticle() {
                 Wie ein solches Angebot funktioniert und welche Möglichkeiten ein eigenes Gutscheinsystem bietet, erfahren Sie auf unserer Seite{' '}
                 <Link href="/gutscheine-erklaert" style={{ color: '#4f46e5', textUnderlineOffset: '3px' }}>Gutscheine online verkaufen</Link>.
               </Typography>
+              <Typography component="p" sx={{ mt: 1.5, lineHeight: 1.8, color: '#444' }}>
+                Was Sie bei der steuerlichen Einordnung beachten sollten, lesen Sie im Ratgeber{' '}
+                <Link href="/blog/gutscheine-umsatzsteuer" style={{ color: '#4f46e5', textUnderlineOffset: '3px' }}>Gutscheine und Umsatzsteuer</Link>.
+              </Typography>
             </Box>
 
             <Box component="section" sx={{ mt: 5, p: { xs: 3, md: 4 }, border: '1px solid #e4e4e4', borderRadius: 2, bgcolor: '#fff' }}>

@@ -21,6 +21,14 @@ export const metadata: Metadata = {
 
 const articles = [
   {
+    readingTime: '7 Min. Lesezeit',
+    title: 'Gutscheine und Umsatzsteuer: Einzweck oder Mehrzweck?',
+    description: 'Wann wird Umsatzsteuer auf Gutscheine fällig? Die wichtigsten Unterschiede mit Beispielen für Restaurant, Hotel und Einzelhandel.',
+    href: '/blog/gutscheine-umsatzsteuer',
+    image: '/Gutscheineerklaert.png',
+    imageAlt: 'Übergabe eines Gutscheins im lokalen Geschäft',
+  },
+  {
     readingTime: '3 Min. Lesezeit',
     title: 'Mit Gutscheinen mehr Umsatz generieren',
     description: 'Wie Ihr Unternehmen Gutscheine online verkauft, neue Kundschaft erreicht und zusätzliches Umsatzpotenzial nutzt.',

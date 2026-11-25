@@ -53,7 +53,7 @@ export default function IndustryLandingPage({ industry }: { industry: IndustryPa
         </div>
         <CheckoutLaptop companyName={industry.demoCompany} imageSrc={industry.demoImage} services={industry.demoServices} />
       </section>
-      <IndustryBenefits companyName={industry.demoCompany} imageSrc={industry.demoImage} services={industry.demoServices}>
+      <IndustryBenefits companyName={industry.demoCompany} imageSrc={industry.demoImage} tagline={industry.showcase.tagline} headline={industry.showcase.headline} services={industry.demoServices}>
         {industry.benefits.map((benefit, index) => (
           <section aria-labelledby={`industry-benefit-${index}`} key={benefit.heading}>
             <h2 id={`industry-benefit-${index}`} className={cardStyles.heading}>{benefit.heading}</h2>
@@ -66,20 +66,20 @@ export default function IndustryLandingPage({ industry }: { industry: IndustryPa
                 {index === 0 ? (
                   <div className={styles.retailGift}>
                     <CardGiftcardOutlinedIcon aria-hidden="true" />
-                    <span>Zusätzliche Geschenkekäufe für Ihr Geschäft.</span>
+                    <span>{industry.benefitVisuals[0].label}</span>
                     <strong>75 €</strong>
-                    <p>Auch nach Ladenschluss. Ohne eigenen Onlineshop.</p>
-                    <div className={styles.assortment}><span>Online gekauft</span><span>Automatisch zugestellt</span><span>Bei Ihnen eingelöst</span></div>
+                    <p>{industry.benefitVisuals[0].note}</p>
+                    <div className={styles.assortment}>{industry.benefitVisuals[0].steps.map((step) => <span key={step}>{step}</span>)}</div>
                   </div>
                 ) : (
                   <div className={styles.retailVisit}>
                     <div className={styles.retailJourney}>
-                      <div><CardGiftcardOutlinedIcon aria-hidden="true" /><span>Online verschenkt</span></div>
+                      <div><CardGiftcardOutlinedIcon aria-hidden="true" /><span>{industry.benefitVisuals[1].from}</span></div>
                       <ArrowForwardIcon aria-hidden="true" />
-                      <div><StorefrontOutlinedIcon aria-hidden="true" /><span>Vor Ort eingelöst</span></div>
+                      <div><StorefrontOutlinedIcon aria-hidden="true" /><span>{industry.benefitVisuals[1].to}</span></div>
                     </div>
-                    <strong>Der Gutschein ist der Anfang.<br />Nicht die Grenze des Einkaufs.</strong>
-                    <p>Lieblingsstücke entdecken und bei Bedarf die Differenz zuzahlen – ohne Rabatt auf Ihr Sortiment.</p>
+                    <strong>{industry.benefitVisuals[1].headline[0]}<br />{industry.benefitVisuals[1].headline[1]}</strong>
+                    <p>{industry.benefitVisuals[1].text}</p>
                   </div>
                 )}
               </div>
@@ -103,7 +103,7 @@ export default function IndustryLandingPage({ industry }: { industry: IndustryPa
               ))}
             </div>
             <p className={styles.statisticsTakeaway}>{industry.statistics.takeaway}</p>
-            <p className={styles.note}>Marktdaten sind keine Umsatzgarantie für Ihr Geschäft. Quellenstand: November 2026.</p>
+            {industry.statistics.note && <p className={styles.note}>{industry.statistics.note}</p>}
           </section>
         )}
         <section className={styles.section} aria-labelledby="example-heading">
@@ -117,14 +117,16 @@ export default function IndustryLandingPage({ industry }: { industry: IndustryPa
         imageSrc: industry.demoImage,
         serviceTitle: industry.demoServices[0].title,
         serviceAmount: industry.demoServices[0].amount,
-        website: 'www.ihr-geschaeft.example',
         ...industry.demoDesign,
       }} />
       <div className={styles.container}>
         <section className={styles.section} aria-labelledby="faq-heading">
           <h2 id="faq-heading">Fragen zum Gutscheinsystem für {industry.name}.</h2>
           {industry.faqs.map((faq) => (
-            <details key={faq.question} className={styles.faq}><summary>{faq.question}</summary><p>{faq.answer}</p></details>
+            <details key={faq.question} className={styles.faq}>
+              <summary>{faq.question}</summary>
+              <p>{faq.answer}{faq.link && <> <Link href={faq.link.href}>{faq.link.label} →</Link></>}</p>
+            </details>
           ))}
         </section>
         <section id="eigene-demo" className={`${styles.section} ${styles.split} ${styles.generator}`} aria-labelledby="demo-heading">

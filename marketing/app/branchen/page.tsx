@@ -5,7 +5,7 @@ import styles from './landing.module.css';
 
 export const metadata: Metadata = {
   title: 'Gutscheinsystem nach Branche – Gutscheinverkauf für Ihr Geschäft',
-  description: 'Finden Sie das passende Gutscheinsystem für Ihre Branche. Entdecken Sie den Online-Gutscheinverkauf für Einzelhändler und erstellen Sie Ihre kostenlose Demo.',
+  description: 'Finden Sie das passende Gutscheinsystem für Ihre Branche – für Einzelhandel, Restaurants und Hotels. Entdecken Sie den Online-Gutscheinverkauf und erstellen Sie Ihre kostenlose Demo.',
   alternates: { canonical: '/branchen' },
   openGraph: { title: 'Gutscheinsystem nach Branche', description: 'Online-Gutscheinverkauf für Ihr Geschäft.', url: '/branchen' },
 };

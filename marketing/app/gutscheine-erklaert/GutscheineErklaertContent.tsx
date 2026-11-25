@@ -290,15 +290,17 @@ export function CheckoutLaptop({
   );
 }
 
-export function IndustryBenefits({ companyName, imageSrc, services, children }: {
+export function IndustryBenefits({ companyName, imageSrc, tagline, headline, services, children }: {
   companyName: string;
   imageSrc: string;
+  tagline: string;
+  headline: string;
   services: readonly [{ title: string; amount: number }, ...{ title: string; amount: number }[]];
   children: ReactNode;
 }) {
   return (
     <WhyUs
-      example={{ companyName, imageSrc, tagline: 'Ihr Geschäft vor Ort', headline: 'Lieblingsstücke.\nFür Sie.' }}
+      example={{ companyName, imageSrc, tagline, headline }}
       checkoutDemo={(onClose, returnLabel) => (
         <CheckoutLaptop embedded onClose={onClose} returnLabel={returnLabel} companyName={companyName} imageSrc={imageSrc} services={services} />
       )}
@@ -822,7 +824,7 @@ export default function GutscheineErklaert() {
             <h2 id="try-demo-heading">Jetzt unverbindlich ausprobieren.</h2>
             <p>So sieht Ihr eigener GutscheinLink aus. Website eingeben und Ihre kostenlose Demo erhalten.</p>
             <p className={heroStyles.contextLinks}>
-              Sie betreiben ein Ladengeschäft? Entdecken Sie unser <Link href="/branchen/einzelhandel">Gutscheinsystem für den Einzelhandel</Link>.
+              Sie betreiben ein Ladengeschäft, Restaurant oder Hotel? Entdecken Sie unser <Link href="/branchen/einzelhandel">Gutscheinsystem für den Einzelhandel</Link>, für <Link href="/branchen/restaurant">Restaurants</Link> oder für <Link href="/branchen/hotel">Hotels</Link>.
               Konkrete Ideen für zusätzliche Verkäufe finden Sie im Ratgeber <Link href="/blog/mehr-umsatz-mit-gutscheinen">Mehr Umsatz mit Gutscheinen</Link>.
             </p>
             <p className={heroStyles.contextLinks}>

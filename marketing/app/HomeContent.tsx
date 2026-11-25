@@ -24,7 +24,7 @@ export function HomeGeneratorCopy() {
       <p className={styles.heroDescription}>Website eingeben und in Sekundenschnelle einen persönlichen Gutscheinshop mit Angeboten, Preisen und passendem Bild erhalten.</p>
       <p className={styles.contextLinks}>
         <Link href="/gutscheine-erklaert">So funktioniert unser Gutscheinsystem</Link> – von der Einrichtung bis zum Versand.
-        Für lokale Geschäfte zeigen wir ein konkretes Beispiel zum <Link href="/branchen/einzelhandel">Gutscheinverkauf im Einzelhandel</Link>.
+        Für lokale Geschäfte zeigen wir konkrete Beispiele zum <Link href="/branchen/einzelhandel">Gutscheinverkauf im Einzelhandel</Link>, für <Link href="/branchen/restaurant">Restaurants</Link> und für <Link href="/branchen/hotel">Hotels</Link>.
       </p>
       <ul className={styles.heroBenefits}>
         {[

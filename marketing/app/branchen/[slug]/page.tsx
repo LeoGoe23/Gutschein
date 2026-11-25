@@ -20,7 +20,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
       title: industry.title,
       description: industry.description,
       url: path,
-      images: [{ url: '/logo.png', alt: 'GutscheinFabrik' }],
+      images: [{ url: '/logo.png', alt: 'Gutscheinery' }],
     },
     twitter: { card: 'summary', title: industry.title, description: industry.description, images: ['/logo.png'] },
   };
