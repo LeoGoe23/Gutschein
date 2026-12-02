@@ -77,6 +77,7 @@ function extractDienstleistungen(gutscheinarten: Record<string, unknown>): Diens
   return Object.values(gutscheinarten)
     .filter(isRecord)
     .filter((item) => item.typ === 'dienstleistung')
+    .filter((item) => item.aktiv !== false)
     .map((item) => {
       const dienstleistung: Dienstleistung = {
         shortDesc: String(item.name || ''),
