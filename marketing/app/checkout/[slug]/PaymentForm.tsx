@@ -95,6 +95,12 @@ declare global {
   }
 }
 
+type CartPaymentItem = {
+  amountInCents: number;
+  purchaseType: 'custom' | 'service';
+  voucherTitle: string;
+};
+
 type Props = {
   betrag: number | null;
   onPaymentSuccess: (betrag: number, email: string, paymentIntentId: string) => void;
@@ -106,11 +112,12 @@ type Props = {
   extraSlug?: string;
   returnUrl?: string;
   allowDiscountCode?: boolean;
+  cartItems?: CartPaymentItem[];
 };
 
 const euroFormatter = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' });
 
-export default function PaymentForm({ betrag, onPaymentSuccess, stripeAccountId, provision, slug, purchaseType, voucherTitle, extraSlug, returnUrl: returnUrlOverride, allowDiscountCode = false }: Props) {
+export default function PaymentForm({ betrag, onPaymentSuccess, stripeAccountId, provision, slug, purchaseType, voucherTitle, extraSlug, returnUrl: returnUrlOverride, allowDiscountCode = false, cartItems }: Props) {
   const [customerEmail, setCustomerEmail] = useState('');
   const [discountCode, setDiscountCode] = useState('');
   const [appliedDiscountCode, setAppliedDiscountCode] = useState('');
@@ -130,6 +137,7 @@ export default function PaymentForm({ betrag, onPaymentSuccess, stripeAccountId,
   const expectedAmountInCents = typeof betrag === 'number' && Number.isFinite(betrag) && betrag > 0
     ? Math.round(betrag * 100)
     : null;
+  const cartItemsKey = cartItems ? JSON.stringify(cartItems) : '';
   const displayedPaymentAmountInCents = paymentAmountInCents ?? expectedAmountInCents;
   const showCheckoutHint = isEmailMissing || isPaymentMethodMissing;
   const checkoutHintText = isEmailMissing && isPaymentMethodMissing
@@ -228,14 +236,21 @@ export default function PaymentForm({ betrag, onPaymentSuccess, stripeAccountId,
         }
 
         const amountInCents = Math.round(betrag * 100);
-        const requestData: Record<string, unknown> = {
-          amount: amountInCents,
-          slug,
-          purchaseType,
-          voucherTitle,
-          ...(appliedDiscountCode ? { discountCode: appliedDiscountCode } : {}),
-          ...(extraSlug ? { extraSlug } : {}),
-        };
+        const cartItemsForRequest: CartPaymentItem[] | null = cartItemsKey ? JSON.parse(cartItemsKey) : null;
+        const requestData: Record<string, unknown> = cartItemsForRequest
+          ? {
+            items: cartItemsForRequest,
+            slug,
+            ...(appliedDiscountCode ? { discountCode: appliedDiscountCode } : {}),
+          }
+          : {
+            amount: amountInCents,
+            slug,
+            purchaseType,
+            voucherTitle,
+            ...(appliedDiscountCode ? { discountCode: appliedDiscountCode } : {}),
+            ...(extraSlug ? { extraSlug } : {}),
+          };
         if (stripeAccountId) requestData.stripeAccountId = stripeAccountId;
 
         const response = await fetch(`${API_BASE}/api/zahlung/create-payment-intent`, {
@@ -299,7 +314,7 @@ export default function PaymentForm({ betrag, onPaymentSuccess, stripeAccountId,
 
     void createPaymentIntent();
     return () => { cancelled = true; };
-  }, [stripe, betrag, stripeAccountId, isTestMode, provision, slug, purchaseType, voucherTitle, extraSlug, appliedDiscountCode]);
+  }, [stripe, betrag, stripeAccountId, isTestMode, provision, slug, purchaseType, voucherTitle, extraSlug, appliedDiscountCode, cartItemsKey]);
 
   const applyDiscountCode = () => {
     setError('');

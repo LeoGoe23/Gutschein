@@ -288,6 +288,113 @@ test('sends the paid voucher when configured QR generation fails', async () => {
   }
 });
 
+function cartPaymentIntent(id, amountInCents) {
+  return {
+    id,
+    status: 'succeeded',
+    currency: 'eur',
+    amount: amountInCents,
+    amount_received: amountInCents,
+    receipt_email: 'buyer@example.com',
+    metadata: {
+      slug: shopData.slug,
+      purchaseType: 'cart',
+      voucherKind: 'cart',
+      voucherTitle: 'Warenkorb',
+      extraSlug: '',
+      voucherAmountInCents: String(amountInCents),
+      discountCode: '',
+      discountAmountInCents: '0',
+    },
+  };
+}
+
+function seedCart(paymentIntentId, items) {
+  const { resolveCartCheckout } = require('../lib/cartCheckout');
+  const cart = resolveCartCheckout(shopData, { items, discountCode: '', slug: shopData.slug });
+  firestore.documents.set(`gutscheinWarenkoerbe/${paymentIntentId}`, {
+    slug: shopData.slug,
+    paymentIntentId,
+    stripeAccountId: cart.stripeAccountId,
+    items: cart.lines,
+    totalInCents: cart.totalInCents,
+    paymentAmountInCents: cart.paymentAmountInCents,
+    discountAmountInCents: cart.discountAmountInCents,
+    discountCode: cart.discountCode,
+  });
+  paymentIntent = cartPaymentIntent(paymentIntentId, cart.paymentAmountInCents);
+  return cart;
+}
+
+const twoVoucherCart = [
+  { amountInCents: 2500, purchaseType: 'custom', voucherTitle: 'Freier Betrag' },
+  { amountInCents: 3000, purchaseType: 'custom', voucherTitle: 'Freier Betrag' },
+];
+
+test('fulfills each cart line as its own voucher with its own email', async () => {
+  seedCart('pi_cart123', twoVoucherCart);
+
+  const result = await fulfillPaidVoucher('pi_cart123');
+
+  assert.equal(result.status, 'sent');
+  assert.equal(result.vouchers.length, 2);
+  assert.deepEqual(result.vouchers.map((voucher) => voucher.amount), [25, 30]);
+  assert.notEqual(result.vouchers[0].voucherCode, result.vouchers[1].voucherCode);
+  assert.equal(sentMail.messages.length, 2);
+  assert.deepEqual(sentMail.messages.map((message) => message.to), ['buyer@example.com', 'buyer@example.com']);
+  assert.equal(uploadCalls.length, 2);
+
+  const statusAfterSend = await getPaymentFulfillmentStatus('pi_cart123');
+  assert.equal(statusAfterSend.status, 'sent');
+  assert.deepEqual(statusAfterSend.vouchers.map((voucher) => voucher.voucherCode), result.vouchers.map((voucher) => voucher.voucherCode));
+});
+
+test('repeating a paid cart returns the same vouchers without sending again', async () => {
+  seedCart('pi_cart123', twoVoucherCart);
+  const first = await fulfillPaidVoucher('pi_cart123');
+
+  const repeated = await fulfillPaidVoucher('pi_cart123');
+
+  assert.equal(repeated.status, 'sent');
+  assert.deepEqual(repeated.vouchers.map((voucher) => voucher.voucherCode), first.vouchers.map((voucher) => voucher.voucherCode));
+  assert.equal(sentMail.messages.length, 2);
+  assert.equal(uploadCalls.length, 2);
+});
+
+test('continues a partly failed cart without issuing new vouchers', async () => {
+  seedCart('pi_cart123', twoVoucherCart);
+  sentMail.failNext = true;
+  await assert.rejects(fulfillPaidVoucher('pi_cart123'), /SMTP temporary failure/);
+  assert.equal((await getPaymentFulfillmentStatus('pi_cart123')).status, 'pending');
+
+  const retried = await fulfillPaidVoucher('pi_cart123');
+
+  assert.equal(retried.status, 'sent');
+  assert.equal(sentMail.messages.length, 2);
+  assert.equal(new Set(retried.vouchers.map((voucher) => voucher.voucherCode)).size, 2);
+  const registeredVouchers = [...firestore.documents.keys()].filter((key) => key.startsWith('gutscheinRegister/'));
+  assert.equal(registeredVouchers.length, 2);
+});
+
+test('rejects a stored cart whose total does not match the Stripe payment', async () => {
+  seedCart('pi_cart123', twoVoucherCart);
+  firestore.documents.get('gutscheinWarenkoerbe/pi_cart123').totalInCents = 6000;
+
+  await assert.rejects(fulfillPaidVoucher('pi_cart123'), /Warenkorbwert oder Rabatt stimmen nicht überein/);
+  assert.equal(sentMail.messages.length, 0);
+  assert.equal(uploadCalls.length, 0);
+});
+
+test('rejects a stored cart line that the shop does not offer', async () => {
+  seedCart('pi_cart123', twoVoucherCart);
+  firestore.documents.get('gutscheinWarenkoerbe/pi_cart123').items[0].purchaseType = 'service';
+  firestore.documents.get('gutscheinWarenkoerbe/pi_cart123').items[0].voucherTitle = 'Nicht im Shop';
+
+  await assert.rejects(fulfillPaidVoucher('pi_cart123'));
+  assert.equal(sentMail.messages.length, 0);
+  assert.equal(uploadCalls.length, 0);
+});
+
 test.after(() => {
   if (previousStorageBucket === undefined) delete process.env.FIREBASE_STORAGE_BUCKET;
   else process.env.FIREBASE_STORAGE_BUCKET = previousStorageBucket;

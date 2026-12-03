@@ -139,6 +139,16 @@ async function trackWebsiteHit(userId: string) {
   await setDoc(doc(collection(statsRef, 'Details', month, 'Tage'), day), { tagesHits: increment(1) }, { merge: true });
 }
 
+type CartLine = {
+  key: string;
+  label: string;
+  amountInCents: number;
+  purchaseType: 'custom' | 'service';
+  voucherTitle: string;
+};
+
+const MAX_CART_ITEMS = 10;
+
 export default function CheckoutExperience({ slug, search }: Props) {
   const routeParams = new URLSearchParams(search);
   const redirectedPaymentIntentId = routeParams.get('payment_intent') || '';
@@ -149,6 +159,9 @@ export default function CheckoutExperience({ slug, search }: Props) {
   const [betrag, setBetrag] = useState<number | null>(null);
   const [wertBetrag, setWertBetrag] = useState<number | null>(null);
   const [selectedDienstleistung, setSelectedDienstleistung] = useState<SelectedDienstleistung | null>(null);
+  const [cartLines, setCartLines] = useState<CartLine[]>([]);
+  const [purchasedLines, setPurchasedLines] = useState<CartLine[]>([]);
+  const cartKeyRef = useRef(0);
   const [infoDialog, setInfoDialog] = useState<CheckoutInfoDialog | null>(null);
   const [gutscheinType, setGutscheinType] = useState<'wert' | 'dienstleistung'>('wert');
   const [expandedAccordion, setExpandedAccordion] = useState<string | false>(false);
@@ -296,6 +309,19 @@ export default function CheckoutExperience({ slug, search }: Props) {
   const activeType = !hasWertGutschein && hasDienstleistungGutschein ? 'dienstleistung' : gutscheinType;
   const activeDienstleistung = activeType === 'dienstleistung' ? selectedDienstleistung : null;
   const selectedLabel = activeDienstleistung?.shortDesc || (activeType === 'wert' ? 'Freier Betrag' : prefillTitel);
+  const hasCurrentSelection = Boolean(betrag && Number.isFinite(betrag) && betrag > 0 && (activeType === 'wert' || activeDienstleistung));
+  const currentLine: CartLine | null = hasCurrentSelection && betrag
+    ? {
+        key: 'current',
+        label: activeDienstleistung?.shortDesc || 'Freier Betrag',
+        amountInCents: Math.round(betrag * 100),
+        purchaseType: activeDienstleistung ? 'service' : 'custom',
+        voucherTitle: activeDienstleistung?.shortDesc || 'Freier Betrag',
+      }
+    : null;
+  const payableLines: CartLine[] = [...cartLines, ...(currentLine ? [currentLine] : [])];
+  const payableTotalInCents = payableLines.reduce((sum, line) => sum + line.amountInCents, 0);
+  const isCartPayment = payableLines.length > 1;
 
   const description = hasBoth
     ? gutscheinDescription(gutscheinType)
@@ -306,7 +332,7 @@ export default function CheckoutExperience({ slug, search }: Props) {
         : 'Ihr Gutschein kann direkt nach dem Kauf per E-Mail versendet oder ausgedruckt werden.';
 
   const continueToPayment = () => {
-    if (!betrag || !Number.isFinite(betrag) || betrag <= 0) {
+    if (payableLines.length === 0) {
       window.alert('Bitte wählen Sie einen Betrag oder eine Dienstleistung aus.');
       return;
     }
@@ -317,6 +343,23 @@ export default function CheckoutExperience({ slug, search }: Props) {
     if (activeDienstleistung) localStorage.setItem('selectedDienstleistung', JSON.stringify(activeDienstleistung));
     else localStorage.removeItem('selectedDienstleistung');
     setShowPaymentForm(true);
+  };
+
+  const addCurrentToCart = () => {
+    if (!currentLine) return;
+    if (cartLines.length >= MAX_CART_ITEMS) {
+      window.alert(`Pro Bestellung sind maximal ${MAX_CART_ITEMS} Gutscheine möglich.`);
+      return;
+    }
+    cartKeyRef.current += 1;
+    setCartLines([...cartLines, { ...currentLine, key: `cart-${cartKeyRef.current}` }]);
+    setBetrag(null);
+    setWertBetrag(null);
+    setSelectedDienstleistung(null);
+  };
+
+  const removeFromCart = (key: string) => {
+    setCartLines(cartLines.filter((line) => line.key !== key));
   };
 
   const selectService = (service: Dienstleistung) => {
@@ -359,6 +402,8 @@ export default function CheckoutExperience({ slug, search }: Props) {
   };
 
   const handlePaymentSuccess = (amount: number, _email: string, intentId: string) => {
+    setPurchasedLines(payableLines);
+    setCartLines([]);
     setPurchasedBetrag(amount);
     setPaymentIntentId(intentId);
     setShowSuccessPage(true);
@@ -428,7 +473,9 @@ export default function CheckoutExperience({ slug, search }: Props) {
           ) : isSuccessPage ? (
             <SuccessExperience
               paymentIntentId={activePaymentIntentId}
-              initialVoucherTitle={activeDienstleistung?.shortDesc || 'Freier Betrag'}
+              initialVoucherTitle={purchasedLines.length > 1
+                ? `${purchasedLines.length} Gutscheine`
+                : purchasedLines[0]?.voucherTitle || activeDienstleistung?.shortDesc || 'Freier Betrag'}
               initialAmount={purchasedBetrag}
             />
           ) : (
@@ -511,9 +558,29 @@ export default function CheckoutExperience({ slug, search }: Props) {
               )}
 
               {!hasWertGutschein && !hasDienstleistungGutschein && <Typography variant="body2" color="text.secondary">Es sind aktuell keine Gutscheine verfügbar.</Typography>}
-              <Box sx={{ mt: 3, display: 'flex', justifyContent: { xs: 'center', md: 'flex-start' } }}>
-                <Button variant="contained" size="large" onClick={continueToPayment} disabled={!betrag || !Number.isFinite(betrag) || betrag <= 0 || (gutscheinType === 'dienstleistung' && !selectedDienstleistung)} sx={{ borderRadius: 2, px: 4, py: 1.5, fontWeight: 600, boxShadow: 2, textTransform: 'none', bgcolor: '#1976d2', '&:hover': { bgcolor: '#1565c0' } }}>
-                  {checkoutData.isDemo ? 'Demo-Zahlung fortsetzen' : 'Jetzt zahlen'}
+              {!checkoutData.isDemo && cartLines.length > 0 && (
+                <Box sx={{ mt: 3, p: 2, border: '1px solid #e0e0e0', borderRadius: 2, bgcolor: '#f8f9fb' }}>
+                  <Typography sx={{ fontWeight: 700, mb: 1 }}>Ihr Warenkorb ({cartLines.length} von {MAX_CART_ITEMS})</Typography>
+                  {cartLines.map((line) => (
+                    <Box key={line.key} sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2, py: 0.5 }}>
+                      <Typography sx={{ overflowWrap: 'anywhere', minWidth: 0 }}>{line.label}</Typography>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexShrink: 0 }}>
+                        <Typography sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}>{euroFormatter.format(line.amountInCents / 100)}</Typography>
+                        <Button size="small" onClick={() => removeFromCart(line.key)} aria-label={`${line.label} aus dem Warenkorb entfernen`}>Entfernen</Button>
+                      </Box>
+                    </Box>
+                  ))}
+                  <Typography sx={{ mt: 1, fontWeight: 700 }}>Summe: {euroFormatter.format(cartLines.reduce((sum, line) => sum + line.amountInCents, 0) / 100)}</Typography>
+                </Box>
+              )}
+              <Box sx={{ mt: 3, display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 1.5, justifyContent: { xs: 'center', md: 'flex-start' } }}>
+                {!checkoutData.isDemo && (
+                  <Button variant="outlined" size="large" onClick={addCurrentToCart} disabled={!currentLine || cartLines.length >= MAX_CART_ITEMS} sx={{ borderRadius: 2, px: 4, py: 1.5, fontWeight: 600, textTransform: 'none' }}>
+                    In den Warenkorb
+                  </Button>
+                )}
+                <Button variant="contained" size="large" onClick={continueToPayment} disabled={payableLines.length === 0} sx={{ borderRadius: 2, px: 4, py: 1.5, fontWeight: 600, boxShadow: 2, textTransform: 'none', bgcolor: '#1976d2', '&:hover': { bgcolor: '#1565c0' } }}>
+                  {checkoutData.isDemo ? 'Demo-Zahlung fortsetzen' : isCartPayment || cartLines.length > 0 ? `Warenkorb bezahlen (${payableLines.length})` : 'Jetzt zahlen'}
                 </Button>
               </Box>
             </Box>
@@ -522,18 +589,34 @@ export default function CheckoutExperience({ slug, search }: Props) {
               {showPaymentForm && !checkoutData.isDemo && (
                 <>
                   <Box sx={{ mb: 2, p: 2, border: '1px solid #e0e0e0', borderRadius: 2, bgcolor: '#f8f9fb' }}>
-                    <Typography variant="body2" sx={{ color: 'grey.700', mb: 0.5 }}>Ausgewählter Gutschein</Typography>
-                    <Typography variant="h6" sx={{ fontWeight: 700, color: 'grey.900' }}>{selectedLabel || 'Wertgutschein'}</Typography>
-                    <Typography sx={{ fontWeight: 600, color: '#1976d2' }}>{betrag ? `Gutscheinwert: ${betrag}€` : '-'}</Typography>
+                    <Typography variant="body2" sx={{ color: 'grey.700', mb: 0.5 }}>{isCartPayment ? `Ihr Warenkorb (${payableLines.length} Gutscheine)` : 'Ausgewählter Gutschein'}</Typography>
+                    {isCartPayment ? (
+                      <>
+                        {payableLines.map((line) => (
+                          <Box key={line.key} sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, py: 0.25 }}>
+                            <Typography sx={{ overflowWrap: 'anywhere', minWidth: 0 }}>{line.label}</Typography>
+                            <Typography sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}>{euroFormatter.format(line.amountInCents / 100)}</Typography>
+                          </Box>
+                        ))}
+                        <Typography sx={{ mt: 1, fontWeight: 700, color: '#1976d2' }}>Summe: {euroFormatter.format(payableTotalInCents / 100)}</Typography>
+                        <Button size="small" onClick={() => setShowPaymentForm(false)} sx={{ mt: 1, textTransform: 'none' }}>Warenkorb bearbeiten</Button>
+                      </>
+                    ) : (
+                      <>
+                        <Typography variant="h6" sx={{ fontWeight: 700, color: 'grey.900' }}>{selectedLabel || 'Wertgutschein'}</Typography>
+                        <Typography sx={{ fontWeight: 600, color: '#1976d2' }}>{betrag ? `Gutscheinwert: ${betrag}€` : '-'}</Typography>
+                      </>
+                    )}
                   </Box>
                   <PaymentForm
-                    betrag={betrag}
+                    betrag={payableTotalInCents / 100}
                     onPaymentSuccess={handlePaymentSuccess}
                     stripeAccountId={checkoutData.StripeAccountId}
                     provision={checkoutData.Provision || 0.08}
                     slug={checkoutData.slug}
-                    purchaseType={activeDienstleistung ? 'service' : 'custom'}
-                    voucherTitle={activeDienstleistung?.shortDesc || 'Freier Betrag'}
+                    purchaseType={payableLines[0]?.purchaseType ?? 'custom'}
+                    voucherTitle={payableLines[0]?.voucherTitle ?? 'Freier Betrag'}
+                    cartItems={isCartPayment ? payableLines.map(({ amountInCents, purchaseType, voucherTitle }) => ({ amountInCents, purchaseType, voucherTitle })) : undefined}
                     allowDiscountCode={checkoutData.slug === 'VIQ3KQ'}
                   />
                 </>

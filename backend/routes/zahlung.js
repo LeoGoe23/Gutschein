@@ -5,6 +5,7 @@ const { getFirebaseAdmin } = require('../lib/firebaseAdmin');
 const { resolveCheckoutPurchase } = require('../lib/resolveCheckoutPurchase');
 const { resolveCheckoutDiscount } = require('../lib/resolveCheckoutDiscount');
 const { fulfillPaidVoucher } = require('../lib/fulfillPaidVoucher');
+const { resolveCartCheckout } = require('../lib/cartCheckout');
 
 const router = express.Router();
 
@@ -51,7 +52,115 @@ router.post('/complete-payment', async (req, res) => {
   }
 });
 
+async function createStripePaymentIntent({ paymentAmountInCents, provisionRate, stripeAccountId, metadata }) {
+  let paymentMethodTypes = ['card'];
+  if (stripeConfig.testMode) {
+    paymentMethodTypes = ['card', 'sepa_debit'];
+  } else if (stripeAccountId) {
+    try {
+      const account = await stripe.accounts.retrieve(stripeAccountId);
+      const capabilities = account.capabilities || {};
+      const availableMethods = ['card'];
+
+      if (capabilities.sepa_debit_payments === 'active') availableMethods.push('sepa_debit');
+      if (capabilities.giropay_payments === 'active') availableMethods.push('giropay');
+      if (capabilities.sofort_payments === 'active') availableMethods.push('sofort');
+
+      paymentMethodTypes = availableMethods;
+    } catch (capErr) {
+      console.warn('Capabilities konnten nicht geladen werden, fallback auf card:', capErr?.message || capErr);
+    }
+  }
+
+  const provisionAmount = Math.round(paymentAmountInCents * provisionRate);
+  const paymentIntentConfig = {
+    amount: paymentAmountInCents,
+    currency: 'eur',
+    payment_method_types: paymentMethodTypes,
+    metadata: { ...metadata, provisionAmount: String(provisionAmount) },
+  };
+
+  if (stripeAccountId) {
+    if (provisionAmount > 0) {
+      paymentIntentConfig.application_fee_amount = provisionAmount;
+    }
+    return stripe.paymentIntents.create(paymentIntentConfig, { stripeAccount: stripeAccountId });
+  }
+  return stripe.paymentIntents.create(paymentIntentConfig);
+}
+
+async function createCartPaymentIntent(req, res) {
+  const { slug, items, discountCode } = req.body || {};
+  if (!slug) {
+    return res.status(400).json({ error: 'Slug fehlt' });
+  }
+
+  try {
+    const shops = await getFirebaseAdmin().firestore()
+      .collection('users')
+      .where('slug', '==', slug)
+      .limit(1)
+      .get();
+    const shopDocument = shops.docs[0];
+    if (!shopDocument) return res.status(404).json({ error: 'Shop nicht gefunden.' });
+
+    let cart;
+    try {
+      cart = resolveCartCheckout(shopDocument.data(), { items, discountCode, slug });
+    } catch (error) {
+      return res.status(error.statusCode || 400).json({ error: error.message });
+    }
+
+    const paymentIntent = await createStripePaymentIntent({
+      paymentAmountInCents: cart.paymentAmountInCents,
+      provisionRate: cart.provision,
+      stripeAccountId: cart.stripeAccountId,
+      metadata: {
+        slug,
+        purchaseType: 'cart',
+        voucherKind: 'cart',
+        voucherTitle: 'Warenkorb',
+        extraSlug: '',
+        originalAmount: String(cart.totalInCents / 100),
+        voucherAmountInCents: String(cart.totalInCents),
+        discountCode: cart.discountCode,
+        discountAmountInCents: String(cart.discountAmountInCents),
+        itemCount: String(cart.lines.length),
+      },
+    });
+
+    // Der Warenkorb wird über die PaymentIntent-ID gefunden; die Positionen werden bei Zahlungseingang einzeln verarbeitet.
+    await getFirebaseAdmin().firestore().collection('gutscheinWarenkoerbe').doc(paymentIntent.id).set({
+      slug,
+      paymentIntentId: paymentIntent.id,
+      stripeAccountId: cart.stripeAccountId,
+      items: cart.lines,
+      totalInCents: cart.totalInCents,
+      paymentAmountInCents: cart.paymentAmountInCents,
+      discountAmountInCents: cart.discountAmountInCents,
+      discountCode: cart.discountCode,
+      createdAt: new Date().toISOString(),
+    });
+
+    return res.json({
+      clientSecret: paymentIntent.client_secret,
+      testMode: stripeConfig.testMode,
+      amountInCents: cart.paymentAmountInCents,
+      discountAmountInCents: cart.discountAmountInCents,
+    });
+  } catch (err) {
+    console.error('Stripe Warenkorb Payment Intent Fehler:', err);
+    res.status(500).json({
+      error: err.message,
+      code: err.code,
+      type: err.type
+    });
+  }
+}
+
 router.post('/create-payment-intent', async (req, res) => {
+  if (Array.isArray(req.body?.items)) return createCartPaymentIntent(req, res);
+
   const { amount, stripeAccountId: requestedStripeAccountId, slug, purchaseType, voucherTitle, extraSlug, discountCode } = req.body || {};
 
   const amountInCents = Math.round(Number(amount));
@@ -99,66 +208,22 @@ router.post('/create-payment-intent', async (req, res) => {
       return res.status(400).json({ error: 'Das Stripe-Konto stimmt nicht mit dem Shop überein.' });
     }
 
-    const stripeInstance = stripe;
-    const provisionRate = purchase.provision;
-    const provisionAmount = Math.round(discount.paymentAmountInCents * provisionRate);
-    const stripeAccountId = purchase.stripeAccountId;
-
-    let paymentMethodTypes = ['card'];
-    if (stripeConfig.testMode) {
-      paymentMethodTypes = ['card', 'sepa_debit'];
-    } else if (stripeAccountId) {
-      try {
-        const account = await stripeInstance.accounts.retrieve(stripeAccountId);
-        const capabilities = account.capabilities || {};
-        const availableMethods = ['card'];
-
-        if (capabilities.sepa_debit_payments === 'active') availableMethods.push('sepa_debit');
-        if (capabilities.giropay_payments === 'active') availableMethods.push('giropay');
-        if (capabilities.sofort_payments === 'active') availableMethods.push('sofort');
-
-        paymentMethodTypes = availableMethods;
-      } catch (capErr) {
-        console.warn('Capabilities konnten nicht geladen werden, fallback auf card:', capErr?.message || capErr);
-      }
-    }
-
-    const paymentIntentConfig = {
-      amount: discount.paymentAmountInCents,
-      currency: 'eur',
-      payment_method_types: paymentMethodTypes,
+    const paymentIntent = await createStripePaymentIntent({
+      paymentAmountInCents: discount.paymentAmountInCents,
+      provisionRate: purchase.provision,
+      stripeAccountId: purchase.stripeAccountId,
       metadata: {
         slug,
         purchaseType: purchase.purchaseType,
         voucherKind: purchase.voucherKind,
         voucherTitle: purchase.voucherTitle,
         extraSlug: purchase.extraSlug,
-        provisionAmount: String(provisionAmount),
         originalAmount: String(purchase.amountInCents / 100),
         voucherAmountInCents: String(purchase.amountInCents),
         discountCode: discount.code,
         discountAmountInCents: String(discount.discountAmountInCents),
-      }
-    };
-
-    if (stripeAccountId) {
-      if (provisionAmount > 0) {
-        paymentIntentConfig.application_fee_amount = provisionAmount;
-      }
-
-      const paymentIntent = await stripeInstance.paymentIntents.create(paymentIntentConfig, {
-        stripeAccount: stripeAccountId
-      });
-
-      return res.json({
-        clientSecret: paymentIntent.client_secret,
-        testMode: stripeConfig.testMode,
-        amountInCents: discount.paymentAmountInCents,
-        discountAmountInCents: discount.discountAmountInCents,
-      });
-    }
-
-    const paymentIntent = await stripeInstance.paymentIntents.create(paymentIntentConfig);
+      },
+    });
     return res.json({
       clientSecret: paymentIntent.client_secret,
       testMode: stripeConfig.testMode,

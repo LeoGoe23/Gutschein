@@ -3,6 +3,7 @@ const { getFirebaseAdmin } = require('./firebaseAdmin');
 const { createStripeClient } = require('./stripeRuntime');
 const { resolveCheckoutPurchase } = require('./resolveCheckoutPurchase');
 const { resolveCheckoutDiscount } = require('./resolveCheckoutDiscount');
+const { resolveCartCheckout } = require('./cartCheckout');
 const { verifyPaymentIntent } = require('./verifyPaymentIntent');
 const { generateVoucherPdf } = require('./generateVoucherPdf');
 const { uploadVoucherPdf } = require('./voucherPdfStorage');
@@ -24,8 +25,8 @@ function leaseTime(value) {
   return Number.isFinite(milliseconds) ? milliseconds : 0;
 }
 
-async function claimPayment(firestore, paymentIntentId, purchase, shop, shopId, recipientEmail) {
-  const paymentRef = firestore.collection('gutscheinZahlungen').doc(documentId(`paymentIntentId:${paymentIntentId}`));
+async function claimPayment(firestore, lineKey, paymentIntentId, purchase, shop, shopId, recipientEmail) {
+  const paymentRef = firestore.collection('gutscheinZahlungen').doc(documentId(`paymentIntentId:${lineKey}`));
   const claimToken = randomUUID();
   let reservation;
   let alreadySent = false;
@@ -55,7 +56,7 @@ async function claimPayment(firestore, paymentIntentId, purchase, shop, shopId, 
     }
 
     const voucherCode = `GS-${randomUUID().replace(/-/g, '').slice(0, 10).toUpperCase()}`;
-    const objectPath = `gutscheine/${voucherCode}_${documentId(paymentIntentId).slice(0, 16)}.pdf`;
+    const objectPath = `gutscheine/${voucherCode}_${documentId(lineKey).slice(0, 16)}.pdf`;
     const downloadToken = randomUUID();
     const bucketName = process.env.FIREBASE_STORAGE_BUCKET;
     if (!bucketName) throw fulfillmentError('Firebase Storage ist auf dem Server nicht konfiguriert.');
@@ -63,6 +64,7 @@ async function claimPayment(firestore, paymentIntentId, purchase, shop, shopId, 
 
     reservation = {
       paymentIntentId,
+      lineKey,
       status: 'processing',
       claimToken,
       leaseUntil: new Date(Date.now() + PROCESSING_LEASE_MS),
@@ -106,7 +108,7 @@ async function recordVoucherAndSales(firestore, paymentRef, reservation) {
   const voucherRef = firestore.collection('gutscheinRegister').doc(documentId(reservation.voucherCode));
   const linkRef = firestore.collection('gutscheinLinks').doc(reservation.linkId);
   const saleRef = firestore.collection('shops').doc(reservation.slug)
-    .collection('verkaufte_gutscheine').doc(documentId(reservation.paymentIntentId));
+    .collection('verkaufte_gutscheine').doc(documentId(reservation.lineKey ?? reservation.paymentIntentId));
   const shopRef = firestore.collection('users').doc(reservation.shopId);
   const globalRef = firestore.collection('admin_stats').doc('globalAdmin');
   const monthRef = globalRef.collection('Details').doc(reservation.month);
@@ -222,6 +224,11 @@ async function fulfillPaidVoucher(paymentIntentId, eventAccountId = '', expected
   if (!shopDocument) throw fulfillmentError('Shop nicht gefunden.', 404);
   const shopData = shopDocument.data();
   if (shopData.isDemo === true) return { status: 'ignored', reason: 'demo_shop' };
+  if (metadata.purchaseType === 'cart') {
+    return fulfillPaidCart({
+      firestore, stripe, paymentIntentId, eventAccountId, eventIntent, shopData, shopDocumentId: shopDocument.id, metadata,
+    });
+  }
 
   const purchase = resolveCheckoutPurchase(shopData, {
     amountInCents: metadata.voucherAmountInCents === undefined
@@ -269,9 +276,20 @@ async function fulfillPaidVoucher(paymentIntentId, eventAccountId = '', expected
   });
   const recipientEmail = paymentIntent.receipt_email;
   if (!recipientEmail) throw fulfillmentError('Stripe-PaymentIntent enthält keine Empfängeradresse.', 400);
+  return fulfillVoucherLine({
+    firestore,
+    shopData,
+    shopDocumentId: shopDocument.id,
+    purchase,
+    paymentIntentId,
+    lineKey: paymentIntentId,
+    recipientEmail,
+  });
+}
 
+async function fulfillVoucherLine({ firestore, shopData, shopDocumentId, purchase, paymentIntentId, lineKey, recipientEmail }) {
   const { paymentRef, reservation, alreadySent, busy } = await claimPayment(
-    firestore, paymentIntentId, purchase, shopData, shopDocument.id, recipientEmail
+    firestore, lineKey, paymentIntentId, purchase, shopData, shopDocumentId, recipientEmail
   );
   if (alreadySent) return { status: 'sent', voucherCode: reservation.voucherCode, downloadURL: reservation.downloadURL };
   if (busy) throw fulfillmentError('Diese Zahlung wird bereits verarbeitet.', 503);
@@ -338,8 +356,94 @@ async function fulfillPaidVoucher(paymentIntentId, eventAccountId = '', expected
   }
 }
 
+async function fulfillPaidCart({
+  firestore, stripe, paymentIntentId, eventAccountId, eventIntent, shopData, shopDocumentId, metadata,
+}) {
+  const cartSnapshot = await firestore.collection('gutscheinWarenkoerbe').doc(paymentIntentId).get();
+  if (!cartSnapshot.exists) throw fulfillmentError('Warenkorb nicht gefunden.', 404);
+  const cart = cartSnapshot.data();
+  if (cart.slug !== metadata.slug) throw fulfillmentError('Der Warenkorb gehört nicht zu diesem Shop.', 400);
+
+  // Positionen, Preise und Rabatt werden aus dem Shop neu berechnet. Die gespeicherte Liste dient nur als Eingabe,
+  // damit Gutscheinwerte nicht allein aus Firestore-Daten übernommen werden.
+  let expected;
+  try {
+    expected = resolveCartCheckout(shopData, {
+      items: (cart.items || []).map(({ amountInCents, purchaseType, voucherTitle, extraSlug }) => ({
+        amountInCents, purchaseType, voucherTitle, extraSlug,
+      })),
+      discountCode: metadata.discountCode || '',
+      slug: metadata.slug,
+      now: eventIntent.created ? new Date(eventIntent.created * 1000) : new Date(0),
+    });
+  } catch (error) {
+    throw fulfillmentError(error.message, error.statusCode || 400);
+  }
+  if (eventAccountId && eventAccountId !== (expected.stripeAccountId || '')) {
+    throw fulfillmentError('Stripe-Connect-Konto stimmt nicht mit dem Shop überein.', 400);
+  }
+  if (metadata.voucherAmountInCents !== String(expected.totalInCents)
+    || (metadata.discountAmountInCents || '') !== String(expected.discountAmountInCents)
+    || (metadata.discountCode || '') !== expected.discountCode
+    || cart.totalInCents !== expected.totalInCents
+    || cart.paymentAmountInCents !== expected.paymentAmountInCents
+    || eventIntent.amount !== expected.paymentAmountInCents) {
+    throw fulfillmentError('Warenkorbwert oder Rabatt stimmen nicht überein.', 400);
+  }
+
+  const paymentIntent = await verifyPaymentIntent({
+    stripe,
+    paymentIntentId,
+    amountInCents: expected.paymentAmountInCents,
+    slug: metadata.slug,
+    stripeAccountId: expected.stripeAccountId,
+    purchaseType: 'cart',
+    voucherKind: 'cart',
+    voucherTitle: 'Warenkorb',
+    extraSlug: '',
+  });
+  const recipientEmail = paymentIntent.receipt_email;
+  if (!recipientEmail) throw fulfillmentError('Stripe-PaymentIntent enthält keine Empfängeradresse.', 400);
+
+  // Jede Position läuft einzeln durch die Pipeline und wird eigens gespeichert.
+  // Bei einem Fehler wird beim nächsten Webhook-Versuch dort fortgesetzt, wo abgebrochen wurde.
+  for (const item of expected.lines) {
+    await fulfillVoucherLine({
+      firestore,
+      shopData,
+      shopDocumentId,
+      purchase: item,
+      paymentIntentId,
+      lineKey: `${paymentIntentId}#${item.index}`,
+      recipientEmail,
+    });
+  }
+  return getPaymentFulfillmentStatus(paymentIntentId);
+}
+
+async function getCartFulfillmentStatus(firestore, paymentIntentId, cart) {
+  const vouchers = [];
+  for (const item of cart.items) {
+    const snapshot = await firestore.collection('gutscheinZahlungen')
+      .doc(documentId(`paymentIntentId:${paymentIntentId}#${item.index}`)).get();
+    const data = snapshot.exists ? snapshot.data() : null;
+    if (data?.status !== 'sent') return { status: 'pending' };
+    vouchers.push({
+      voucherCode: data.voucherCode,
+      downloadURL: data.downloadURL,
+      linkId: data.linkId,
+      amount: data.amount,
+      voucherTitle: data.voucherTitle,
+      voucherKind: data.voucherKind,
+    });
+  }
+  return { status: 'sent', vouchers };
+}
+
 async function getPaymentFulfillmentStatus(paymentIntentId) {
   const firestore = getFirebaseAdmin().firestore();
+  const cartSnapshot = await firestore.collection('gutscheinWarenkoerbe').doc(paymentIntentId).get();
+  if (cartSnapshot.exists) return getCartFulfillmentStatus(firestore, paymentIntentId, cartSnapshot.data());
   const ref = firestore.collection('gutscheinZahlungen').doc(documentId(`paymentIntentId:${paymentIntentId}`));
   const snapshot = await ref.get();
   if (!snapshot.exists) return { status: 'pending' };
