@@ -319,7 +319,7 @@ export default function CheckoutExperience({ slug, search }: Props) {
         voucherTitle: activeDienstleistung?.shortDesc || 'Freier Betrag',
       }
     : null;
-  const payableLines: CartLine[] = [...cartLines, ...(currentLine ? [currentLine] : [])];
+  const payableLines: CartLine[] = cartLines.length > 0 ? cartLines : currentLine ? [currentLine] : [];
   const payableTotalInCents = payableLines.reduce((sum, line) => sum + line.amountInCents, 0);
   const isCartPayment = payableLines.length > 1;
 
@@ -573,6 +573,11 @@ export default function CheckoutExperience({ slug, search }: Props) {
                   <Typography sx={{ mt: 1, fontWeight: 700 }}>Summe: {euroFormatter.format(cartLines.reduce((sum, line) => sum + line.amountInCents, 0) / 100)}</Typography>
                 </Box>
               )}
+              {!checkoutData.isDemo && cartLines.length > 0 && currentLine && (
+                <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
+                  Die ausgewählte Position ist noch nicht im Warenkorb und wird nicht mitbezahlt. Bitte zuerst „In den Warenkorb“ klicken.
+                </Typography>
+              )}
               <Box sx={{ mt: 3, display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 1.5, justifyContent: { xs: 'center', md: 'flex-start' } }}>
                 {!checkoutData.isDemo && (
                   <Button variant="outlined" size="large" onClick={addCurrentToCart} disabled={!currentLine || cartLines.length >= MAX_CART_ITEMS} sx={{ borderRadius: 2, px: 4, py: 1.5, fontWeight: 600, textTransform: 'none' }}>
@@ -604,7 +609,7 @@ export default function CheckoutExperience({ slug, search }: Props) {
                     ) : (
                       <>
                         <Typography variant="h6" sx={{ fontWeight: 700, color: 'grey.900' }}>{selectedLabel || 'Wertgutschein'}</Typography>
-                        <Typography sx={{ fontWeight: 600, color: '#1976d2' }}>{betrag ? `Gutscheinwert: ${betrag}€` : '-'}</Typography>
+                        <Typography sx={{ fontWeight: 600, color: '#1976d2' }}>{payableTotalInCents ? `Gutscheinwert: ${payableTotalInCents / 100}€` : '-'}</Typography>
                       </>
                     )}
                   </Box>
